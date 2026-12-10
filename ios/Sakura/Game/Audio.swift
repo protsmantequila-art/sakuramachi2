@@ -94,6 +94,8 @@ final class AudioEngine {
     private var ksYo: [Int32] = [], ksIn: [Int32] = [], ksBass: [Int32] = []
     private var next: Double = 0, beat = 0, phrase = 0, rest = 0, deg = 4
     var musicOn = true
+    /// 0 = town, 1 = duel, 2 = final duel
+    var musicMode = 0
     private var rng = Rng(2718)
     // listener (game thread)
     var camPos = SIMD3<Float>(0, 0, 0), camFwd = SIMD3<Float>(0, 0, -1)
@@ -352,6 +354,29 @@ final class AudioEngine {
         guard running else { return }
         switch name {
         case "ui": tone(880, .sine, 0, 0.005, 0.06, 0.12)
+        case "card": burst(0, .highpass, 3200, 0.7, 0.16, 0.05); burst(0.03, .bandpass, 1800, 0.9, 0.08, 0.06)
+        case "summon":
+            toneEnv(.triangle, 0, freq: [(0, 260, 0), (0.28, 880, 1)], gain: [(0, 0.0001, 0), (0.05, 0.09, 0), (0.32, 0.0001, 1)], len: 0.34, rev: 0.4)
+            for (i, f) in [Float(1320), 1760, 2640].enumerated() { tone(f, .sine, 0.22 + Double(i) * 0.05, 0.003, 0.06, 0.9, rev: 1) }
+        case "attack":
+            toneEnv(.saw, 0, freq: [(0, 180, 0), (0.22, 90, 1)], gain: [(0, 0.0001, 0), (0.03, 0.05, 0), (0.26, 0.0001, 1)], len: 0.28, filt: (.lowpass, 900, 0.8))
+            burst(0, .bandpass, 1400, 0.8, 0.0, 0, len: 0.3, gainEnv: [(0, 0.0001, 0), (0.12, 0.32, 0), (0.3, 0.0001, 1)])
+        case "hit":
+            tone(120, .sine, 0, 0.003, 0.55, 0.3, f2: 45); burst(0, .lowpass, 700, 0.8, 0.35, 0.18); burst(0.01, .bandpass, 2400, 1, 0.12, 0.06)
+        case "break":
+            for i in 0..<7 { tone(rng.range(1800, 4200), .sine, Double(i) * 0.025, 0.001, 0.05, rng.range(0.08, 0.25), rev: 0.6) }
+            burst(0, .highpass, 2600, 0.7, 0.25, 0.16); tone(220, .triangle, 0, 0.004, 0.12, 0.3, f2: 90)
+        case "spell": for (i, f) in [Float(1047), 1319, 1568, 2093, 2637].enumerated() { tone(f, .sine, Double(i) * 0.06, 0.004, 0.07, 0.7, rev: 1) }
+        case "trap":
+            for (f, a) in [(Float(98), Float(0.22)), (147, 0.12), (196, 0.08), (293, 0.05)] { tone(f, .sine, 0, 0.01, a, 1.6, rev: 1) }
+            burst(0, .lowpass, 500, 0.7, 0.3, 0.25)
+        case "heal": for (i, f) in [Float(784), 988, 1175, 1568].enumerated() { tone(f, .sine, Double(i) * 0.09, 0.01, 0.06, 0.8, rev: 1) }
+        case "turn": tone(82, .sine, 0, 0.004, 0.5, 0.45, f2: 48); burst(0, .lowpass, 380, 0.7, 0.3, 0.2); tone(82, .sine, 0.22, 0.004, 0.32, 0.4, f2: 50)
+        case "win":
+            for (i, f) in [Float(587), 659, 784, 880, 1175, 1319].enumerated() { tone(f, .triangle, Double(i) * 0.11, 0.005, 0.09, 0.9, rev: 1) }
+            for f in [Float(587), 880, 1175] { tone(f, .sine, 0.75, 0.02, 0.07, 2.4, rev: 1) }
+        case "lose": for (i, f) in [Float(523), 466, 415, 349].enumerated() { tone(f, .triangle, Double(i) * 0.22, 0.01, 0.08, 0.9, rev: 1) }
+        case "select": tone(1320, .sine, 0, 0.002, 0.05, 0.08); tone(1980, .sine, 0.03, 0.002, 0.03, 0.06)
         case "coin": tone(2400, .sine, 0, 0.002, 0.12, 0.35, rev: 1); tone(3900, .sine, 0, 0.002, 0.06, 0.25); tone(2600, .sine, 0.16, 0.002, 0.08, 0.3, rev: 1)
         case "suzu": for i in 0..<26 { tone(rng.range(3200, 6800), .sine, 0.25 + Double(i) * 0.045 + Double(rng.next()) * 0.03, 0.002, 0.05 * (1 - Float(i) / 30), rng.range(0.15, 0.4), rev: 1) }
         case "clap": for k in [0.0, 0.5] { burst(1.9 + k, .bandpass, 1300, 0.7, 0.6, 0.08); burst(1.9 + k, .bandpass, 1300, 0.7, 0.4, 0.12, rev: 1) }
@@ -463,7 +488,7 @@ final class AudioEngine {
         loops.sea = 0.28 * swell / (1 + ds / 25)
         let pt = posAudio(SIMD3(f.trainX, f.railTop + 1, f.railZ), 25)
         loops.train = pt.gain * (0.05 + 0.5 * abs(f.trainV) / 12.5); loops.trainPan = pt.pan
-        loops.crowd = min(0.3, f.crowd * 0.045); loops.kids = f.kids
+        loops.crowd = 0; loops.kids = 0
         if f.xing { xbellT -= dt; if xbellT <= 0 { xbellT += 0.42; xbellK ^= 1; xbell(xbellK, posAudio(SIMD3(0, f.townY + 2.5, f.railZ), 18)) } } else { xbellT = 0 }
         birdT -= dt
         if birdT <= 0 {
@@ -483,8 +508,16 @@ final class AudioEngine {
         lastHour = hr
         musicTick(night: f.night > 0.5)
     }
+    /// Quieter wind/water/train beds while the duel screen is up (the per-frame update that sets them is paused).
+    func duck(_ on: Bool) {
+        guard on else { return }
+        loops.wind *= 0.3; loops.leaves *= 0.3; loops.river *= 0.3; loops.sea *= 0.3; loops.train = 0
+    }
+    /// Called by the duel screen (the game's per-frame update is paused while a duel is shown).
+    func duelTick() { guard running else { return }; musicTick(night: true) }
     private func musicTick(night: Bool) {
         guard musicOn else { return }
+        if musicMode > 0 { duelMusic(); return }
         let bank = night ? ksIn : ksYo, beatLen = night ? 0.98 : 0.86, c = now
         if next < c { next = c + 0.1 }
         while next < c + 0.25 {
@@ -508,6 +541,24 @@ final class AudioEngine {
                     toneEnv(.triangle, max(0, dt), freq: [(0, fd, 0)], gain: [(0, 0.0001, 0), (3.5, 0.05 * loops.music * 3, 0), (14, 0.0001, 0)], len: 14.2, rev: 0.6, filt: (.lowpass, 900, 0.7))
                 } }
             }
+        }
+    }
+    private func duelMusic() {
+        let c = now, beatLen = musicMode == 2 ? 0.36 : 0.4
+        if next < c { next = c + 0.1 }
+        while next < c + 0.25 {
+            let t = next; next += beatLen; beat += 1
+            let b = beat % 16, g = loops.music * 3
+            // taiko: don . . don | don . ka . (ka = rim)
+            if [0, 3, 8, 10, 11].contains(b) {
+                toneEnv(.sine, t - now - 0.03, freq: [(0, 92, 0), (0.25, 46, 1)], gain: [(0, 0.0001, 0), (0.004, 0.42 * g, 0), (0.45, 0.0001, 1)], len: 0.47, rev: 0.25)
+            }
+            if b == 6 || b == 14 { burst(t - now - 0.03, .bandpass, 1900, 2, 0.12 * g, 0.04) }
+            if rng.chance(b % 2 == 0 ? 0.8 : 0.35) {
+                deg = min(max(deg + rng.pick([-2, -1, 1, 1, 2, -1]), 0), ksIn.count - 1)
+                sample(ksIn[deg], 0, gain: rng.range(0.2, 0.3) * g, pan: rng.range(-0.3, 0.3), absolute: t)
+            }
+            if b == 0 { sample(ksBass[rng.pick([0, 1, 2])], 0, gain: 0.24 * g, pan: -0.1, absolute: t) }
         }
     }
 }

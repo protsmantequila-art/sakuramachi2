@@ -51,6 +51,7 @@ struct GameOverlay: View {
                     TitleView(game: game, renderer: renderer)
                 } else {
                     TouchLayer(game: game, size: geo.size)
+                    MarkerLayer(model: hud.markerModel)
                     // speech bubbles (screen coordinates of the Metal view, which ignores the safe area)
                     ZStack {
                         ForEach(hud.bubbles) { b in
@@ -72,13 +73,20 @@ struct GameOverlay: View {
                     topBar
                     toastList
                     if hud.bannerOn { banner.transition(.opacity) }
-                    controls(geo.size)
+                    if hud.dialogue == nil && hud.pack == nil { controls(geo.size) }
                     if let o = hud.omikuji { OmikujiView(o: o) { game.closeModal() } }
+                    if hud.dialogue != nil { DialogueView(hud: hud, story: game.story).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                    if let cards = hud.pack { PackView(cards: cards, fresh: hud.packNew) { game.story.closePack() }.transition(.opacity) }
+                }
+                if let d = hud.duel {
+                    DuelView(ctl: d).transition(.opacity).zIndex(20)
                 }
                 Color.white.opacity(flash).allowsHitTesting(false).ignoresSafeArea()
                 if renderer.settings.showStats { stats }
             }
             .sheet(isPresented: $showSettings) { SettingsView(renderer: renderer, game: game) }
+            .fullScreenCover(isPresented: $hud.book, onDismiss: { game.story.closeBook() }) { BookView(story: game.story) { hud.book = false } }
+            .animation(.easeInOut(duration: 0.25), value: hud.dialogue?.id)
         }
     }
     private var stats: some View {
@@ -86,15 +94,34 @@ struct GameOverlay: View {
             .padding(.top, 50).padding(.leading, 12).allowsHitTesting(false)
     }
     private var topBar: some View {
-        VStack {
+        VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Label("\(hud.stampCount)/12", systemImage: "seal").font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 7)
                     .background(Capsule().fill(.black.opacity(0.35))).foregroundStyle(.white)
+                if hud.storyOn {
+                    Text("花印 \(hud.seals)/8").font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(.black.opacity(0.35))).foregroundStyle(.white)
+                    Text("\(hud.coins) 元").font(.system(size: 15, weight: .semibold).monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(.black.opacity(0.35))).foregroundStyle(.white)
+                    Button { game.state = .modal; hud.book = true } label: {
+                        Label("札帖", systemImage: "rectangle.stack.fill").font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(Capsule().fill(Color(red: 0.92, green: 0.42, blue: 0.55).opacity(0.9))).foregroundStyle(.white)
+                    }
+                }
                 Spacer()
                 Text(clockText).font(.system(size: 15, weight: .semibold).monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 7)
                     .background(Capsule().fill(.black.opacity(0.35))).foregroundStyle(.white)
             }
             .padding(.horizontal, 20).padding(.top, 14)
+            if let o = hud.objective, hud.dialogue == nil {
+                HStack(spacing: 8) {
+                    Image(systemName: "flag.fill").foregroundStyle(Color(red: 1, green: 0.8, blue: 0.3))
+                    Text(o).font(.system(size: 15, weight: .semibold))
+                    if let d = hud.objectiveDist { Text("\(d) m").font(.system(size: 14, weight: .bold).monospacedDigit()).opacity(0.75) }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Capsule().fill(.black.opacity(0.42))).foregroundStyle(.white)
+            }
             Spacer()
         }
     }
@@ -112,7 +139,7 @@ struct GameOverlay: View {
             }
             Spacer()
         }
-        .padding(.top, 60).frame(maxWidth: 560).allowsHitTesting(false)
+        .padding(.top, 104).frame(maxWidth: 560).allowsHitTesting(false)
         .animation(.easeInOut(duration: 0.3), value: hud.toasts.count)
     }
     private var banner: some View {
@@ -227,12 +254,12 @@ struct TitleView: View {
             Spacer()
             Text("桜町").font(.system(size: 92, weight: .heavy, design: .serif)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 12)
             Text("さくらまち · 春の散歩").font(.system(size: 22, weight: .medium, design: .serif)).foregroundStyle(.white.opacity(0.9)).shadow(radius: 6)
-            Text("一个可以慢慢走的樱花小镇。时间与现实同步。").font(.system(size: 16)).foregroundStyle(.white.opacity(0.85)).shadow(radius: 4).padding(.top, 4)
+            Text("千年樱不再开花。集齐八枚花印，用式神札唤醒春天。").font(.system(size: 16)).foregroundStyle(.white.opacity(0.85)).shadow(radius: 4).padding(.top, 4)
             Button {
                 game.audio?.start()
                 game.start()
             } label: {
-                Text("开始散步").font(.system(size: 22, weight: .bold)).padding(.horizontal, 44).padding(.vertical, 16)
+                Text(game.story.st.metGrandpa ? "继续" : "开始").font(.system(size: 22, weight: .bold)).padding(.horizontal, 44).padding(.vertical, 16)
                     .background(Capsule().fill(Color(red: 0.95, green: 0.55, blue: 0.68))).foregroundStyle(.white)
             }
             .padding(.top, 24)

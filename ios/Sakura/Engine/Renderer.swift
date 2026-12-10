@@ -109,7 +109,11 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     /// Hook up the view (main thread).
+    weak var mtkView: MTKView?
+    /// Stops drawing the town (the duel screen covers it).
+    var paused = false { didSet { mtkView?.isPaused = paused; if !paused { lastTime = CACurrentMediaTime() } } }
     func attach(_ view: MTKView) {
+        mtkView = view
         view.device = device
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .invalid

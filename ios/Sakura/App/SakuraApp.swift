@@ -50,6 +50,7 @@ final class AppState: ObservableObject {
                 AutoTest.log("renderer ready in \(Date().timeIntervalSince(t0))s, rt=\(r.rt != nil) metalfx=\(Upscaler.supported(device))")
                 let audio = AudioEngine()
                 game.audio = audio
+                game.renderer = r
                 DispatchQueue.main.async {
                     self.game = game; self.renderer = r; hud.loading = false
                     if !self.autotest { audio.start(); audio.musicOn = r.settings.music }

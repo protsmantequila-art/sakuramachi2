@@ -39,6 +39,8 @@ final class GameModel {
     var rng = Rng(UInt32(truncatingIfNeeded: Int(Date().timeIntervalSince1970)))
     var save = SaveData.load()
     var audio: AudioEngine?
+    weak var renderer: Renderer?
+    var story: StoryDirector!
     var stampTick = 0
     var lastHUD: Double = 0
 
@@ -99,6 +101,7 @@ final class GameModel {
         birds.onSfx = { [weak self] k, pos in self?.audio?.sfx(k, at: pos, kind: "") }
         player.onStep = { [weak self] k, run in guard let self = self else { return }; self.audio?.step(k, run: run, surface: self.surface()) }
         tod.update(dt: 0)
+        story = StoryDirector(game: self)
     }
 
     // MARK: per frame
@@ -132,6 +135,7 @@ final class GameModel {
             cats[i] = c
         }
         if playing { updateInteract(cam: camPos, fw: camFwd); updateStamps() }
+        if state != .title { story.update(dt: dt) }
         hud.tick(dt: dt)
         if let a = audio, a.running {
             a.camPos = camPos; a.camFwd = camFwd
@@ -169,13 +173,13 @@ final class GameModel {
         currentPerson = nil
         if let np = people.nearest(cam: cam, fw: fw), np.1 < best - 0.2 { currentPerson = np.0; cur = nil }
         currentInter = cur
-        hud.setPrompt(currentPerson != nil ? "打招呼" : cur?.label)
+        hud.setPrompt(currentPerson.map { story.promptFor($0) } ?? cur?.label)
     }
     func act() {
         if player.sitting != nil { standUp(); return }
         if let p = currentPerson {
-            people.greet(p); save.greets += 1; save.store()
-            if save.greets == 1 { hud.toast("小镇的人都很友善。走近一个人就可以打招呼。") }
+            if p.storyID == nil { save.greets += 1; save.store() }
+            story.talk(to: p)
             return
         }
         guard let it = currentInter else { return }
@@ -262,7 +266,14 @@ final class GameModel {
         state = .play
         hud.showTitle = false
         hud.stampCount = save.stamps.count
-        hud.toast("左手边拖动来走路，右手边拖动来看。靠近人和东西时，点「互动」。", 5)
+        story.refreshHUD()
+        if !story.st.metGrandpa {
+            story.open(Story.intro(), options: []) { [weak self] in
+                self?.hud.toast("左手边拖动来走路，右手边拖动来看。靠近人和东西时，点「互动」。", 6)
+            }
+        } else {
+            hud.toast("欢迎回到桜町。", 3)
+        }
     }
     /// Time presets: nil = follow the real clock
     func setTime(_ h: Float?) {
@@ -305,6 +316,30 @@ final class HUD: ObservableObject {
     @Published var fps: Int = 0
     @Published var gpuMS: Double = 0
     @Published var flash = false
+    // story
+    @Published var coins = 0
+    @Published var seals = 0
+    @Published var storyOn = false
+    @Published var objective: String?
+    @Published var objectiveTarget: String?
+    @Published var objectiveDist: Int?
+    @Published var dialogue: Dialogue?
+    @Published var duel: DuelController?
+    @Published var pack: [Int]?
+    @Published var book = false
+    var packNew: Set<Int> = []
+    let markerModel = MarkerModel()
+    struct Dialogue {
+        let id = UUID()
+        var lines: [Line]
+        var i = 0
+        var options: [Option]
+        var onClose: (() -> Void)?
+        struct Option: Identifiable { let id = UUID(); let label: String; let action: () -> Void }
+    }
+    struct MarkerSource { let id: String; weak var person: Person?; let label: String; let symbol: String; let hot: Bool; let dist: Int }
+    struct Marker: Identifiable { let id: String; let label: String; let symbol: String; let hot: Bool; var pos: CGPoint; var scale: CGFloat }
+    final class MarkerModel: ObservableObject { var sources: [MarkerSource] = []; @Published var list: [Marker] = [] }
     var bannerT: Float = 0
     func setPrompt(_ t: String?) { if t != prompt { prompt = t } }
     func toast(_ s: String, _ seconds: Double = 4.6) {
@@ -322,6 +357,21 @@ final class HUD: ObservableObject {
     }
     /// Project the speakers' heads to the screen (called by the renderer once per frame).
     func updateBubbles(dt: Float, viewProj: float4x4, size: CGSize) {
+        let mm = markerModel
+        if !mm.sources.isEmpty || !mm.list.isEmpty {
+            var out: [Marker] = []
+            for s in mm.sources {
+                guard let p = s.person, p.vis else { continue }
+                let c = viewProj * SIMD4(p.x, p.y + p.height * p.scale + 0.35 - p.sit, p.z, 1)
+                if c.w <= 0.3 { continue }
+                let n = SIMD2(c.x / c.w, c.y / c.w)
+                if abs(n.x) > 1.05 || abs(n.y) > 1.05 { continue }
+                let sc = CGFloat(clampf(14 / max(4, c.w), 0.6, 1.1))
+                out.append(Marker(id: s.id, label: c.w < 40 || s.hot ? s.label : "", symbol: s.symbol, hot: s.hot,
+                                  pos: CGPoint(x: CGFloat(n.x * 0.5 + 0.5) * size.width, y: CGFloat(-n.y * 0.5 + 0.5) * size.height), scale: sc))
+            }
+            mm.list = out
+        }
         guard !bubbles.isEmpty else { return }
         var list = bubbles
         for i in list.indices {

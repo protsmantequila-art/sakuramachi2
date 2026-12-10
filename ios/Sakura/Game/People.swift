@@ -76,6 +76,10 @@ final class Person {
     var yaw0: Float
     var boarded = false, backAt: Float = 0
     var callT: Float = 0, bellT: Float = 0
+    var storyID: String?          // a named character of the story
+    var hidden = false            // kept out of town by the story (e.g. the goddess by day)
+    var challenger = false        // will play a casual card duel when greeted
+    var near = false              // clerk: the player is still at the counter
     init(_ d: [String: Any], kindIndex: Int, routes: [String: Route], rng: inout Rng) {
         func f(_ k: String, _ def: Float = 0) -> Float { (d[k] as? NSNumber)?.floatValue ?? def }
         kind = d["kind"] as? String ?? "man"; self.kindIndex = kindIndex
@@ -105,21 +109,89 @@ final class People {
     var onSay: ((Person, (String, String)) -> Void)?
     var onSfx: ((String, SIMD3<Float>, String) -> Void)?
 
+    var onSpeak: ((Person, String) -> Void)?
+
     init(world: World, routes: [String: Route]) {
         let spawn = world.json["people_spawn"] as? [[String: Any]] ?? []
-        for d in spawn {
+        let keep = People.selectPopulation(spawn)
+        var map: [Int: Int] = [:]
+        for i in keep.sorted() {
+            let d = spawn[i]
             let k = People.kinds.firstIndex(of: d["kind"] as? String ?? "man") ?? 0
             let p = Person(d, kindIndex: k, routes: routes, rng: &rng)
+            map[i] = list.count
             list.append(p); byKind[k].append(p)
         }
-        for (i, d) in spawn.enumerated() { if let b = d["buddy"] as? Int, b >= 0, b < list.count { list[i].buddy = list[b] } }
+        for i in keep { if let b = spawn[i]["buddy"] as? Int, let a = map[i], let j = map[b] { list[a].buddy = list[j] } }
+        // some kids and students carry a deck and will play when greeted
+        var n = 0
+        for p in list where ["kid", "schoolboy", "schoolgirl"].contains(p.kind) && !p.bike { n += 1; if n % 2 == 1 { p.challenger = true } }
+    }
+    /// A town of this size has far fewer people out than the web version showed: keep a realistic share of every
+    /// group (whole picnic groups, walking pairs together), spread evenly along each route.
+    static func selectPopulation(_ S: [[String: Any]]) -> Set<Int> {
+        func num(_ d: [String: Any], _ k: String) -> Float { (d[k] as? NSNumber)?.floatValue ?? 0 }
+        func cat(_ d: [String: Any]) -> String {
+            if d["clerk"] as? Bool == true { return "clerk" }
+            if d["waiting"] as? Bool == true { return "wait" }
+            if d["bike"] as? Bool == true { return "bike" }
+            if d["jog"] as? Bool == true { return "jog" }
+            if num(d, "sit") > 0 { return "sit" }
+            if let r = d["route"] as? String { return r.hasPrefix("res") ? "res" : r }
+            return "idle"
+        }
+        let quota: [String: Int] = ["clerk": 7, "wait": 3, "bike": 4, "jog": 2, "sit": 12, "idle": 6, "riverW": 6, "riverE": 5, "dank": 5,
+                                    "shotengai": 8, "coast": 2, "mainW": 2, "mainE": 2, "shrine": 2, "beach": 2, "park": 3, "plaza": 1, "res": 4]
+        var groups: [String: [Int]] = [:]
+        for (i, d) in S.enumerated() {
+            // grandpa's counter belongs to the story
+            if cat(d) == "clerk" && abs(num(d, "x") + 66.9) < 1.5 && abs(num(d, "z") - 16.4) < 1.5 { continue }
+            groups[cat(d), default: []].append(i)
+        }
+        var keep = Set<Int>()
+        for (k, idx) in groups {
+            let q = quota[k] ?? 2
+            if idx.count <= q { keep.formUnion(idx); continue }
+            if k == "sit" {
+                var clusters: [[Int]] = []
+                for i in idx {
+                    let x = num(S[i], "x"), z = num(S[i], "z")
+                    if let c = clusters.firstIndex(where: { hypotf(x - num(S[$0[0]], "x"), z - num(S[$0[0]], "z")) < 4 }) { clusters[c].append(i) } else { clusters.append([i]) }
+                }
+                var n = 0
+                for (ci, c) in clusters.enumerated() where ci % 2 == 0 && n < q { keep.formUnion(c); n += c.count }
+                continue
+            }
+            var n = 0, f = 0.0
+            let step = Double(idx.count) / Double(q)
+            while n < q && Int(f) < idx.count {
+                let i = idx[Int(f)]
+                if !keep.contains(i) {
+                    keep.insert(i); n += 1
+                    if let b = S[i]["buddy"] as? Int, b >= 0, b < S.count, !keep.contains(b) { keep.insert(b); n += 1 }
+                }
+                f += step
+            }
+        }
+        return keep
+    }
+    /// Place a named character of the story in the town.
+    @discardableResult func addStory(id: String, kind: String, cols: [Int], x: Float, y: Float, z: Float, yaw: Float, lines: [(String, String)]) -> Person {
+        let d: [String: Any] = ["kind": kind, "x": x, "y": y, "z": z, "yaw": yaw, "hours": [0, 24], "mode": 0, "scale": kind == "kid" ? 0.98 : 1.0,
+                                "cols": cols.map { NSNumber(value: Float($0)) }]
+        let k = People.kinds.firstIndex(of: kind) ?? 0
+        let p = Person(d, kindIndex: k, routes: [:], rng: &rng)
+        p.storyID = id
+        p.lines = lines
+        list.append(p); byKind[k].append(p)
+        return p
     }
     static func inHours(_ h: (Float, Float), _ t: Float) -> Bool { h.0 <= h.1 ? (t >= h.0 && t < h.1) : (t >= h.0 || t < h.1) }
 
     func update(dt: Float, hour: Float, time t: Float, player: SIMD3<Float>, playing: Bool, trainDwell: Bool) {
         let px = player.x, pz = player.z
         for p in list {
-            let vis = People.inHours(p.hours, hour) && !(p.waiting && p.boarded)
+            let vis = !p.hidden && People.inHours(p.hours, hour) && !(p.waiting && p.boarded)
             p.vis = vis
             if !vis { continue }
             if p.talk > 0 { p.talk -= dt }
@@ -155,17 +227,24 @@ final class People {
                 p.mode = p.bike ? 5 : (p.talk > 1.2 ? 1 : 0)
             } else {
                 var yawT = p.yaw0
-                if p.talk > 0 || (p.clerk && dp < 4.5) { yawT = atan2f(dxp, dzp) }
+                if p.talk > 0 || (p.clerk && dp < 4.5) || (p.storyID != nil && dp < 5) { yawT = atan2f(dxp, dzp) }
                 p.yaw += wrapAngle(yawT - p.yaw) * (1 - expf(-dt * 4))
                 p.amp = 0; p.ph += dt * 1.2
                 let base = p.mode0
                 if var c = p.cheer { c -= dt; if c < 0 { p.mode = 2; if c < -1.6 { c = rng.range(6, 16); p.mode = base } }; p.cheer = c }
                 else if p.talk > 1.2 && base != 4 && base != 7 { p.mode = 1 }
                 else { p.mode = base }
-                if p.clerk && playing && dp < 4 && p.callT < t {
-                    p.callT = t + 45; p.talk = 2.4
-                    onSay?(p, People.clerkLines[rng.chance(0.6) ? 0 : Int(rng.range(1, 2.999))])
-                    onSfx?("hello", SIMD3(p.x, p.y + 1.5, p.z), "clerk")
+                // a clerk greets you once when you walk up to the counter, not again until you have left for a while
+                if p.clerk {
+                    if dp > 9 { p.near = false }
+                    if playing && dp < 3.6 && !p.near {
+                        p.near = true
+                        if p.callT < t {
+                            p.callT = t + 600; p.talk = 2.4
+                            let line = People.clerkLines[rng.chance(0.6) ? 0 : Int(rng.range(1, 2.999))]
+                            onSay?(p, line); onSpeak?(p, line.0)
+                        }
+                    }
                 }
                 if p.waiting && trainDwell && !p.boarded && rng.chance(dt * 0.6) { p.boarded = true; p.backAt = t + rng.range(40, 140) }
                 if p.waiting && p.boarded && !trainDwell && t > p.backAt { p.boarded = false }
@@ -207,7 +286,10 @@ final class People {
     func greet(_ p: Person) {
         p.talk = 3.2; if p.route != nil { p.wait = max(p.wait, 3.4) }
         let L = p.lines.isEmpty ? [("こんにちは。", "你好。")] : p.lines
-        onSay?(p, rng.pick(L))
-        onSfx?("hello", SIMD3(p.x, p.y + 1.5, p.z), p.kind)
+        let line = rng.pick(L)
+        onSay?(p, line)
+        onSpeak?(p, line.0)
     }
+    /// Stop and face the player for a conversation.
+    func hold(_ p: Person, _ seconds: Float) { p.talk = seconds; if p.route != nil { p.wait = max(p.wait, seconds) } }
 }

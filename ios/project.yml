@@ -23,6 +23,7 @@ targets:
       - path: Sakura/App
       - path: Sakura/Engine
       - path: Sakura/Game
+      - path: Sakura/Cards
       - path: Sakura/Assets.xcassets
       - path: Sakura/Resources/world.json
         buildPhase: resources
