@@ -1,0 +1,39 @@
+[sakura] world loaded in 1.7551319599151611s
+[sakura] renderer ready in 3.059628963470459s, rt=false metalfx=false
+[sakura] autotest start: 12 shots, rt=false, people=111
+[sakura] saved 01_river_noon
+[sakura] saved 02_fuji_view
+[sakura] saved 03_dankazura_morning
+[sakura] saved 04_diamond_fuji
+[sakura] saved 05_shotengai_evening
+[sakura] saved 06_river_night
+[sakura] saved 07_crossing_sea
+[sakura] saved 08_shrine
+[sakura] saved 09_soba_noon
+[sakura] saved 10_home_night
+[sakura] saved 11_amami
+[sakura] saved 12_konbini_evening
+[sakura] duel sim: 400 games in 0.03s, wins A/B [208, 192], avg turns 10, max 32, avg events 97, stalls 0
+[sakura] deck record (won/lost): daigo 46/35, ekicho 35/18, genzo 7/62, kenta 27/35, koharu 16/64, matsuda 48/35, mio 28/48, ren 76/9, sakuya 49/13, starter 32/40, tome 36/41
+[sakura] level 0 vs level 3 (same deck): [49, 71]
+[sakura] screenshot 00_warmup timed out
+[sakura] screenshot 09_grandpa_shop
+[sakura] screenshot 09b_soba_inside
+[sakura] in the shop: room soba, prompt -
+[sakura] screenshot 10_dialogue
+[sakura] screenshot 11_dialogue_choice
+[sakura] screenshot 12_duel_start
+[sakura] screenshot 13_duel_select
+[sakura] screenshot 13b_duel_landscape
+[sakura] screenshot 14_duel_mid
+[sakura] screenshot 15_duel_result
+[sakura] tutorial duel: won in 9 turns, LP 4000/0
+[sakura] screenshot 16_after_duel
+[sakura] screenshot 17_pack
+[sakura] screenshot 17b_home
+[sakura] screenshot 18_bridge_keeper
+[sakura] screenshot 19_book_seals
+[sakura] screenshot 20_book_deck
+[sakura] screenshot 20b_book_map
+[sakura] screenshot 21_night_tree
+[sakura] autotest done

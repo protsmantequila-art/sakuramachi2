@@ -1,0 +1,39 @@
+1796888170.364223 world loaded in 1.7551319599151611s
+1796888171.668715 renderer ready in 3.059628963470459s, rt=false metalfx=false
+1796888171.763629 autotest start: 12 shots, rt=false, people=111
+1796888176.400042 saved 01_river_noon
+1796888177.996413 saved 02_fuji_view
+1796888179.6668692 saved 03_dankazura_morning
+1796888181.084995 saved 04_diamond_fuji
+1796888182.774856 saved 05_shotengai_evening
+1796888184.6787992 saved 06_river_night
+1796888186.316993 saved 07_crossing_sea
+1796888187.677112 saved 08_shrine
+1796888188.961642 saved 09_soba_noon
+1796888190.2856488 saved 10_home_night
+1796888191.448345 saved 11_amami
+1796888192.593453 saved 12_konbini_evening
+1796888192.62647 duel sim: 400 games in 0.03s, wins A/B [208, 192], avg turns 10, max 32, avg events 97, stalls 0
+1796888192.626838 deck record (won/lost): daigo 46/35, ekicho 35/18, genzo 7/62, kenta 27/35, koharu 16/64, matsuda 48/35, mio 28/48, ren 76/9, sakuya 49/13, starter 32/40, tome 36/41
+1796888192.635899 level 0 vs level 3 (same deck): [49, 71]
+1796888255.250842 screenshot 00_warmup timed out
+1796888296.2724872 screenshot 09_grandpa_shop
+1796888308.3470368 screenshot 09b_soba_inside
+1796888308.348381 in the shop: room soba, prompt -
+1796888316.347997 screenshot 10_dialogue
+1796888324.300023 screenshot 11_dialogue_choice
+1796888331.5147638 screenshot 12_duel_start
+1796888335.994777 screenshot 13_duel_select
+1796888342.426311 screenshot 13b_duel_landscape
+1796888379.370688 screenshot 14_duel_mid
+1796888384.048551 screenshot 15_duel_result
+1796888384.051605 tutorial duel: won in 9 turns, LP 4000/0
+1796888397.872416 screenshot 16_after_duel
+1796888423.770725 screenshot 17_pack
+1796888433.178885 screenshot 17b_home
+1796888444.624295 screenshot 18_bridge_keeper
+1796888450.649508 screenshot 19_book_seals
+1796888459.007158 screenshot 20_book_deck
+1796888468.890058 screenshot 20b_book_map
+1796888479.989046 screenshot 21_night_tree
+1796888480.009438 autotest done
