@@ -5,14 +5,18 @@ on:
     branches: [main]
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner (macos-15 is Apple silicon; macos-15-intel builds the IPA when arm64 runners are busy)"
+        default: "macos-15"
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 75
     permissions:
       contents: write
@@ -35,7 +39,7 @@ jobs:
           set +e
           xcodebuild -project Sakuramachi.xcodeproj -scheme Sakuramachi -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 build > build-sim.log 2>&1
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS=$(uname -m) build > build-sim.log 2>&1
           code=$?
           grep -E "(error|warning: unused|fatal):" build-sim.log | grep -v "^ld: warning" | sort -u | head -150 > errors-sim.txt
           if [ $code -ne 0 ]; then echo "::group::errors"; cat errors-sim.txt; echo "::endgroup::"; tail -60 build-sim.log; fi
@@ -43,6 +47,7 @@ jobs:
 
       - name: Render test views in the simulator
         id: sim
+        if: runner.arch == 'ARM64'
         continue-on-error: true
         working-directory: ios
         run: |
