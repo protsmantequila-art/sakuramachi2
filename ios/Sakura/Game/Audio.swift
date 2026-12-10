@@ -151,7 +151,12 @@ final class AudioEngine {
     }
     private func ks(_ f: Float, _ dur: Float, _ bright: Float, _ r: inout Rng) -> [Float] {
         let N = Int(sr * dur), P = max(2, Int((sr / f).rounded()))
-        var ring = (0..<P).map { i in (r.next() * 2 - 1) * (1 - bright) + sinf(Float(i) / Float(P) * TAU) * bright }
+        var ring = [Float](repeating: 0, count: P)
+        for i in 0..<P {
+            let nz: Float = r.next() * 2 - 1
+            let sv: Float = sinf(Float(i) / Float(P) * TAU)
+            ring[i] = nz * (1 - bright) + sv * bright
+        }
         var out = [Float](repeating: 0, count: N), idx = 0
         let loss = powf(0.0015, 1 / (dur * f))
         for i in 0..<N { let a = ring[idx], nb = ring[(idx + 1) % P]; ring[idx] = (a * 0.55 + nb * 0.45) * loss; out[i] = a; idx = (idx + 1) % P }

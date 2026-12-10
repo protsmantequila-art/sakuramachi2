@@ -292,7 +292,9 @@ final class HUD: ObservableObject {
     @Published var loadError: String?
     @Published var prompt: String?
     @Published var toasts: [Toast] = []
-    @Published var bannerJP = "", bannerCN = "", bannerSeal = ""
+    @Published var bannerJP = ""
+    @Published var bannerCN = ""
+    @Published var bannerSeal = ""
     @Published var bannerOn = false
     @Published var bubbles: [Bubble] = []
     @Published var stampCount = 0
