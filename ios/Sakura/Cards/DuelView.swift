@@ -44,7 +44,12 @@ final class DuelController: ObservableObject {
         self.duel = duel; self.foe = foe; self.tutorial = tutorial
         view = duel.s
     }
+    static let cries: [String: String] = ["genzo": "さあ、始めようか。", "koharu": "いっくよー！", "kenta": "勝負だ！", "daigo": "かかってこい！", "matsuda": "商売繁盛、いざ勝負！",
+                                          "ekicho": "出発進行！", "tome": "お手柔らかにね。", "ren": "……来い。", "mio": "参ります。", "sakuya": "……見せて。あなたの春を。"]
     func start() {
+        if let cry = DuelController.cries[foe.id] ?? (foe.id == "casual" ? "勝負だ！" : nil) {
+            speech?.say(cry, pitch: foe.voice.pitch, rate: foe.voice.rate, isMale: Speech.maleIDs.contains(foe.id) || foe.kind == "schoolboy")
+        }
         audio?.musicMode = foe.id == "sakuya" ? 2 : 1
         musicTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.audio?.duelTick() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.advance() }

@@ -185,11 +185,12 @@ struct BookView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("", selection: $tab) { Text("花印").tag(0); Text("卡组").tag(1); Text("图鉴").tag(2) }
+                Picker("", selection: $tab) { Text("花印").tag(0); Text("地图").tag(3); Text("卡组").tag(1); Text("图鉴").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 20).padding(.vertical, 10)
                 switch tab {
                 case 0: SealsTab(story: story)
                 case 1: DeckTab(story: story)
+                case 3: TownMap(story: story)
                 default: DexTab(story: story)
                 }
             }
@@ -318,6 +319,78 @@ private struct DexTab: View {
                 }
             }
             .padding(20)
+        }
+    }
+}
+
+// MARK: - a map of the town with the keepers
+struct TownMap: View {
+    @ObservedObject var story: StoryDirector
+    var body: some View {
+        let g = story.game
+        let st = story.st
+        let objective = Story.objective(st)
+        VStack(spacing: 8) {
+            Text(objective.text).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
+            Canvas { ctx, size in
+                let x0: Float = -235, x1: Float = 205, z0: Float = -215, z1: Float = 140
+                let sx = Float(size.width) / (x1 - x0), sz = Float(size.height) / (z1 - z0), k = min(sx, sz)
+                let ox = (Float(size.width) - (x1 - x0) * k) / 2, oz = (Float(size.height) - (z1 - z0) * k) / 2
+                func pt(_ x: Float, _ z: Float) -> CGPoint { CGPoint(x: CGFloat(ox + (x - x0) * k), y: CGFloat(oz + (z - z0) * k)) }
+                // land and sea
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.93, green: 0.91, blue: 0.84)))
+                var sea = Path()
+                sea.move(to: pt(x0 - 50, z1 + 50))
+                var x = x0 - 50
+                while x <= x1 + 50 { sea.addLine(to: pt(x, 122 + 5 * sinf(x * 0.011) + 2.5 * sinf(x * 0.037 + 1.3) - 6)); x += 8 }
+                sea.addLine(to: pt(x1 + 50, z1 + 50)); sea.closeSubpath()
+                ctx.fill(sea, with: .color(Color(red: 0.55, green: 0.75, blue: 0.9)))
+                // river
+                let rx = g.world.num("RIVER_X"), rz0 = g.world.num("RIVER_Z0"), rz1 = g.world.num("RIVER_Z1")
+                ctx.fill(Path(CGRect(x: pt(rx - 7, rz0).x, y: pt(rx - 7, rz0).y, width: CGFloat(14 * k), height: CGFloat((rz1 - rz0 + 20) * k))), with: .color(Color(red: 0.5, green: 0.72, blue: 0.88)))
+                // railway
+                var rail = Path(); rail.move(to: pt(x0 - 50, g.railZ)); rail.addLine(to: pt(x1 + 50, g.railZ))
+                ctx.stroke(rail, with: .color(Color(red: 0.45, green: 0.42, blue: 0.4)), style: StrokeStyle(lineWidth: 3, dash: [8, 5]))
+                // streets and paths
+                for r in g.routes.values where r.pts.count > 1 {
+                    var p = Path(); p.move(to: pt(r.pts[0].x, r.pts[0].y))
+                    for q in r.pts.dropFirst() { p.addLine(to: pt(q.x, q.y)) }
+                    if r.loop { p.closeSubpath() }
+                    ctx.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: CGFloat(max(3, r.hw * 2 * k)), lineCap: .round, lineJoin: .round))
+                }
+                // landmarks
+                for s in g.stamps {
+                    let c = pt(s.x, s.z)
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Color(red: 0.8, green: 0.2, blue: 0.25)))
+                    ctx.draw(Text(s.jp).font(.system(size: 11, weight: .medium)).foregroundColor(Color(red: 0.35, green: 0.25, blue: 0.22)), at: CGPoint(x: c.x, y: c.y + 12))
+                }
+                // keepers
+                for d in Story.cast where d.id != "sakuya" || st.seals.count >= 8 {
+                    if d.id == "ren" && st.seals.count < 4 && !st.beaten.contains("ren") { continue }
+                    let c = pt(d.place.x, d.place.y)
+                    let done = st.beaten.contains(d.id), hot = objective.target == d.id
+                    let r: CGFloat = hot ? 17 : 14
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(hot ? Color(red: 1, green: 0.82, blue: 0.3) : (done ? Color.white : Color(red: 0.98, green: 0.88, blue: 0.92))))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(done ? .gray : Color(red: 0.85, green: 0.3, blue: 0.45)), lineWidth: 2)
+                    ctx.draw(Text(d.icon).font(.system(size: hot ? 18 : 15)), at: c)
+                    ctx.draw(Text(d.name + (done ? " ✓" : "")).font(.system(size: 12, weight: .bold)).foregroundColor(.black), at: CGPoint(x: c.x, y: c.y - r - 9))
+                }
+                // you
+                let pp = g.player.pos, yaw = g.player.yaw
+                let c = pt(pp.x, pp.z), f = CGPoint(x: CGFloat(-sinf(yaw)), y: CGFloat(-cosf(yaw)))
+                var arrow = Path()
+                arrow.move(to: CGPoint(x: c.x + f.x * 14, y: c.y + f.y * 14))
+                arrow.addLine(to: CGPoint(x: c.x - f.x * 8 - f.y * 8, y: c.y - f.y * 8 + f.x * 8))
+                arrow.addLine(to: CGPoint(x: c.x - f.x * 3, y: c.y - f.y * 3))
+                arrow.addLine(to: CGPoint(x: c.x - f.x * 8 + f.y * 8, y: c.y - f.y * 8 - f.x * 8))
+                arrow.closeSubpath()
+                ctx.fill(arrow, with: .color(Color(red: 0.15, green: 0.45, blue: 0.95)))
+                ctx.stroke(arrow, with: .color(.white), lineWidth: 2)
+                // north
+                ctx.draw(Text("北 ↑").font(.system(size: 13, weight: .bold)).foregroundColor(.black.opacity(0.6)), at: CGPoint(x: size.width - 30, y: 18))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 16).padding(.bottom, 16)
         }
     }
 }

@@ -83,6 +83,7 @@ final class Person {
     var arch = -1                 // manga body type (CharLib)
     var face = SIMD4<Float>(0, 0, 0, 0)   // eye style, mouth, extra, random seed
     var height: Float = 1.95
+    var mouthT: Float = 0          // the mouth moves while this runs
     init(_ d: [String: Any], kindIndex: Int, routes: [String: Route], rng: inout Rng) {
         func f(_ k: String, _ def: Float = 0) -> Float { (d[k] as? NSNumber)?.floatValue ?? def }
         kind = d["kind"] as? String ?? "man"; self.kindIndex = kindIndex
@@ -198,6 +199,7 @@ final class People {
             p.vis = vis
             if !vis { continue }
             if p.talk > 0 { p.talk -= dt }
+            if p.mouthT > 0 { p.mouthT -= dt }
             let dxp = px - p.x, dzp = pz - p.z, dp = hypotf(dxp, dzp)
             if let R = p.route {
                 if p.wait > 0 { p.wait -= dt; p.amp += (0 - p.amp) * (1 - expf(-dt * 6)) }
@@ -245,6 +247,7 @@ final class People {
                         if p.callT < t {
                             p.callT = t + 600; p.talk = 2.4
                             let line = People.clerkLines[rng.chance(0.6) ? 0 : Int(rng.range(1, 2.999))]
+                            p.mouthT = 1.0
                             onSay?(p, line); onSpeak?(p, line.0)
                         }
                     }
@@ -282,7 +285,7 @@ final class People {
             if !p.vis || abs(p.x - cam.x) + abs(p.z - cam.z) > 260 { continue }
             let yOff = p.y + 0.005 - p.sit * (p.kind == "kid" ? 0.74 : 1)
             let m = float4x4.translation(SIMD3(p.x, yOff, p.z)) * float4x4.rotationY(p.yaw) * float4x4.scale(p.scale)
-            let talking: Float = p.talk > 0.4 ? 2 : 0
+            let talking: Float = p.mouthT > 0 ? 2 : 0
             ptr[n] = CharInst(model: m, anim: SIMD4(p.ph, p.amp, p.mode, t + p.face.w * 17), colA: SIMD4(p.cols[0], p.cols[1], p.cols[2], 0),
                               colB: SIMD4(p.cols[3], p.cols[4], p.cols[5], 0), face: SIMD4(p.face.x, p.face.y, p.face.z, p.face.w + talking))
             n += 1
@@ -325,6 +328,7 @@ final class People {
         p.talk = 3.2; if p.route != nil { p.wait = max(p.wait, 3.4) }
         let L = p.lines.isEmpty ? [("こんにちは。", "你好。")] : p.lines
         let line = rng.pick(L)
+        p.mouthT = 1.1
         onSay?(p, line)
         onSpeak?(p, line.0)
     }

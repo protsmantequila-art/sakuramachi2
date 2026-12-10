@@ -330,6 +330,7 @@ final class HUD: ObservableObject {
     @Published var duel: DuelController?
     @Published var pack: [Int]?
     @Published var book = false
+    @Published var duelLandscape = false     // CI: lay the duel out as on a landscape iPad
     var packNew: Set<Int> = []
     let markerModel = MarkerModel()
     struct Dialogue {

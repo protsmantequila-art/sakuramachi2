@@ -290,8 +290,12 @@ vertex CVOut vs_char(uint vid [[vertex_id]], uint iid [[instance_id]],
     float2 sp = SP[vid]; float3 p = float3(P[vid]), n = float3(N[vid]), pv = float3(PV[vid]);
     float fl = FL[vid], lnz = n.z;
     float2 lr = pLimb(sp.y, ci.anim);
+    // standing still: a little breathing in the arms and shoulders
+    float still = (1.0 - saturate(ci.anim.y)) * step(ci.anim.z, 0.5);
+    if (sp.y > 2.5) lr.x += sin(ci.anim.w * 1.3 + sp.y * 1.7) * 0.03 * still;
     if (sp.y > 0.5) { p = pv + pRotZ(pRotX(p - pv, lr.x), lr.y); n = pRotZ(pRotX(n, lr.x), lr.y); }
     p.y += abs(sin(ci.anim.x)) * 0.03 * ci.anim.y * step(ci.anim.z, 0.5);
+    p.y += sin(ci.anim.w * 1.6) * 0.0035 * still * smoothstep(0.9, 1.3, p.y);
     CVOut o;
     if (CO.x > 0.0) {
         if (fl > 1.5) {   // too thin to carry an outline: drop the triangle

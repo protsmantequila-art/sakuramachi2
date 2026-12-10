@@ -144,6 +144,7 @@ final class StoryDirector: ObservableObject {
         speak(lines[0])
     }
     func speak(_ l: Line) {
+        if let p = npcs[l.who] { p.mouthT = min(5, Float(l.cn.count) * 0.055 + 0.3) }
         guard let jp = l.jp else { return }
         if let d = Story.byID[l.who] { speech.say(jp, pitch: d.voice.pitch, rate: d.voice.rate, isMale: Speech.maleIDs.contains(d.id)) }
         else { speech.say(jp, pitch: 1.1, rate: 0.5) }

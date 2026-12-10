@@ -79,7 +79,13 @@ struct GameOverlay: View {
                     if let cards = hud.pack { PackView(cards: cards, fresh: hud.packNew) { game.story.closePack() }.transition(.opacity) }
                 }
                 if let d = hud.duel {
-                    DuelView(ctl: d).transition(.opacity).zIndex(20)
+                    if hud.duelLandscape {
+                        let sc = geo.size.width / 1376
+                        DuelView(ctl: d).frame(width: 1376, height: 1032).scaleEffect(sc, anchor: .topLeading)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading).background(Color.black).zIndex(20)
+                    } else {
+                        DuelView(ctl: d).transition(.opacity).zIndex(20)
+                    }
                 }
                 Color.white.opacity(flash).allowsHitTesting(false).ignoresSafeArea()
                 if renderer.settings.showStats { stats }

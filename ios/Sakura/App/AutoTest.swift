@@ -118,6 +118,10 @@ final class AutoTest {
             if let i = d.view.side[0].hand.firstIndex(where: { CardDB.card($0.card).kind == .spirit }) { d.tapHand(i) }
             await wait(0.8)
             await screenshot("13_duel_select")
+            g.hud.duelLandscape = true
+            await wait(1.2)
+            await screenshot("13b_duel_landscape")
+            g.hud.duelLandscape = false
             d.mode = .none; d.selHand = nil
             d.autoplay = true
             d.advance()
@@ -156,6 +160,12 @@ final class AutoTest {
         g.hud.book = true
         await wait(2)
         await screenshot("20_book_deck")
+        g.hud.book = false
+        await wait(1)
+        BookView.initialTab = 3
+        g.hud.book = true
+        await wait(2)
+        await screenshot("20b_book_map")
         g.hud.book = false
         await wait(1)
         // 7. the goddess under the old tree at night
