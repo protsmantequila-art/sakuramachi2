@@ -77,7 +77,7 @@ final class AutoTest {
     private func screenshot(_ name: String) async {
         let req = AutoTest.dir.appendingPathComponent("req_" + name)
         try? Data().write(to: req)
-        for _ in 0..<80 {
+        for _ in 0..<240 {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if !FileManager.default.fileExists(atPath: req.path) { AutoTest.log("screenshot \(name)"); return }
         }

@@ -110,7 +110,10 @@ final class DuelAI {
             else if c.def >= max(1000, opMax) || c.def > c.atk { faceDown = true }
             else { faceDown = c.atk < opMax }
         }
-        if level == 0 && rng.chance(0.5) { faceDown = false }
+        if level == 0 && rng.chance(0.4) { faceDown = rng.chance(0.5) }
+        if level == 0 && rng.chance(0.3), let first = me.hand.firstIndex(where: { CardDB.card($0.card).kind == .spirit && CardDB.card($0.card).tributes == 0 }), g.canNormalSummon(p, hand: first) {
+            return .summon(hand: first, faceDown: faceDown, tributes: [])
+        }
         return .summon(hand: b.h, faceDown: faceDown, tributes: b.trib)
     }
     private func equipAction(_ g: Duel, _ p: Int, _ me: DuelSide, _ op: DuelSide) -> DuelAction? {
@@ -164,13 +167,16 @@ final class DuelAI {
                         else if a == d.atk && level >= 1 && (d.atk >= 1500 || me.lp > op.lp) { sc = 150 }
                     } else if a > d.def { sc = 600 + d.atk }
                 } else {
-                    let guessDef = level >= 2 ? 1500 : 1100
-                    if a >= guessDef { sc = 350 + (a - guessDef) / 10 }
+                    // a face-down blocker: most have under 1300 defence, and losing the fight costs only the difference
+                    let need = level >= 3 ? 1300 : 1100
+                    if a >= need { sc = 380 + (a - need) / 8 }
                 }
                 if sc > bs { bs = sc; best = i }
             }
-            if let b = best { return .attack(zone: z, target: b) }
-            if mistake(0.35), let any = (0..<5).first(where: { op.spirits[$0] != nil }) { return .attack(zone: z, target: any) }
+            if let b = best {
+                if level == 0 && rng.chance(0.3) { continue }      // a beginner forgets to attack
+                return .attack(zone: z, target: b)
+            }
         }
         return nil
     }
@@ -185,7 +191,7 @@ final class DuelAI {
             else if D.faceUp { if A.atk > D.def { danger = 500 + D.atk } }
             else { danger = 700 }
         } else { danger = A.atk * 2 + (A.atk >= me.lp ? 99999 : 0) }
-        if danger < (level >= 3 ? 1200 : 500) { return nil }
+        if danger < 400 { return nil }
         if level == 0 && rng.chance(0.5) { return nil }
         func eff(_ i: Int) -> Effect { CardDB.card(me.back[i]!.card).effect }
         if let i = opts.first(where: { eff($0) == .mirror }) { return i }

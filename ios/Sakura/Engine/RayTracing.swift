@@ -23,7 +23,8 @@ final class RTScene {
     let maxDynamic = 900
     private let device: MTLDevice
 
-    init?(device: MTLDevice, queue: MTLCommandQueue, world: World, frames: Int) {
+    var charBLAS: [Int] = []
+    init?(device: MTLDevice, queue: MTLCommandQueue, world: World, chars: CharLib?, frames: Int) {
         guard device.supportsRaytracing else { return nil }
         self.device = device
         let folOrder = ["leaf", "blossom", "pine"]
@@ -112,6 +113,7 @@ final class RTScene {
         let ident = matrix_identity_float4x4
         let peopleJ = world.json["people"] as? [String: Any] ?? [:]
         for k in People.kinds { var P: [Float] = [], I: [UInt32] = []; geoArrays(peopleJ[k] as? [String: Any], ident, into: &P, &I); personBLAS.append(buildArrays(P, I)) }
+        if let lib = chars { for a in 0..<lib.arch.count { let (P, I) = lib.restPose(a); charBLAS.append(buildArrays(P, I)) } }
         for (k, v) in world.json["cars"] as? [String: Any] ?? [:] {
             guard let c = v as? [String: Any] else { continue }
             let wr = (c["wr"] as? NSNumber)?.floatValue ?? 0.3, wb = (c["wb"] as? NSNumber)?.floatValue ?? 2.5

@@ -39,6 +39,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var frameNo: UInt64 = 0
     private var lastTime = CACurrentMediaTime()
     // per-frame buffers
+    private var charBufs: [MTLBuffer] = []
     private var frameBufs: [MTLBuffer] = [], lightBufs: [MTLBuffer] = [], personBufs: [MTLBuffer] = [], birdBufs: [MTLBuffer] = [], flapBufs: [MTLBuffer] = [], koiBufs: [MTLBuffer] = [], bikeBufs: [MTLBuffer] = []
     private let maxLights = 48, maxPeople = 400, maxBirds = 128, maxBikes = 64
     // static GPU data
@@ -90,7 +91,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         rtFromRender = canRT
         let st = RenderSettings.load()
         settings = st
-        let scene = canRT && (st.rtShadows || st.rtAO) ? RTScene(device: dev, queue: q, world: game.world, frames: Renderer.inFlight) : nil
+        let scene = canRT && (st.rtShadows || st.rtAO) ? RTScene(device: dev, queue: q, world: game.world, chars: game.chars, frames: Renderer.inFlight) : nil
         rt = scene
         blasResources = scene?.blas.map { $0 as MTLResource } ?? []
         super.init()
@@ -101,6 +102,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             frameBufs.append(dev.makeBuffer(length: MemoryLayout<FrameU>.stride, options: .storageModeShared)!)
             lightBufs.append(dev.makeBuffer(length: MemoryLayout<PointLightGPU>.stride * maxLights, options: .storageModeShared)!)
             personBufs.append(dev.makeBuffer(length: MemoryLayout<PersonInst>.stride * maxPeople, options: .storageModeShared)!)
+            charBufs.append(dev.makeBuffer(length: MemoryLayout<CharInst>.stride * maxPeople, options: .storageModeShared)!)
             birdBufs.append(dev.makeBuffer(length: MemoryLayout<BirdGPU>.stride * maxBirds, options: .storageModeShared)!)
             flapBufs.append(dev.makeBuffer(length: 8 * maxBirds, options: .storageModeShared)!)
             koiBufs.append(dev.makeBuffer(length: MemoryLayout<KoiGPU>.stride * 64, options: .storageModeShared)!)
@@ -151,6 +153,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         pipe("line", "vs_world", "fs_line", lines: true)
         pipe("flat", "vs_world", "fs_flat")
         pipe("person", "vs_person", "fs_flat")
+        pipe("char", "vs_char", "fs_char")
+        pipe("charLine", "vs_char", "fs_char_line")
         pipe("sky", "vs_fullscreen", "fs_sky")
         pipe("fuji", "vs_fuji", "fs_fuji")
         pipe("river", "vs_water", "fs_river", blend: 1)
@@ -337,7 +341,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         settings.store()
         // ray tracing switched on after a launch without it: build the acceleration structures now
         if rt == nil && rtFromRender && (settings.rtShadows || settings.rtAO) {
-            rt = RTScene(device: device, queue: queue, world: world, frames: Renderer.inFlight)
+            rt = RTScene(device: device, queue: queue, world: world, chars: game.chars, frames: Renderer.inFlight)
             blasResources = rt?.blas.map { $0 as MTLResource } ?? []
         }
         allocateTargets(outSize.w, outSize.h); game.audio?.musicOn = settings.music
@@ -420,7 +424,14 @@ final class Renderer: NSObject, MTKViewDelegate {
         let pb = personBufs[fi].contents().assumingMemoryBound(to: PersonInst.self)
         var personRanges: [(Int, Int)] = []
         var off = 0
-        for k in 0..<People.kinds.count { let n = game.people.writeInstances(kind: k, into: pb + off, max: maxPeople - off, cam: eye, time: game.time); personRanges.append((off, n)); off += n }
+        var charRanges: [(Int, Int)] = []
+        let cb = charBufs[fi].contents().assumingMemoryBound(to: CharInst.self)
+        if let lib = game.chars {
+            var co = 0
+            for a in 0..<lib.arch.count { let n = game.people.writeChars(arch: a, into: cb + co, max: maxPeople - co, cam: eye, time: game.time); charRanges.append((co, n)); co += n }
+        } else {
+            for k in 0..<People.kinds.count { let n = game.people.writeInstances(kind: k, into: pb + off, max: maxPeople - off, cam: eye, time: game.time); personRanges.append((off, n)); off += n }
+        }
         let nBirds = game.birds.update(dt: dt, t: game.time, player: game.player.pos, cam: eye, playing: game.state == .play, elev: tod.elev, townY: game.townY,
                                        inst: birdBufs[fi].contents().assumingMemoryBound(to: BirdGPU.self), flap: flapBufs[fi].contents().assumingMemoryBound(to: SIMD2<Float>.self))
         let nKoi = game.koi.update(dt: dt, t: game.time, wind: game.wind.value, out: koiBufs[fi].contents().assumingMemoryBound(to: KoiGPU.self))
@@ -440,7 +451,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         var tlas: MTLAccelerationStructure?
         if let rt = rt {
             var dyn: [(blas: Int, m: float4x4, mask: UInt32)] = []
-            for k in 0..<People.kinds.count { let (o, n) = personRanges[k]; for i in 0..<n where simd_distance_squared(SIMD3(pb[o + i].model.columns.3.x, pb[o + i].model.columns.3.y, pb[o + i].model.columns.3.z), eye) < 140 * 140 { dyn.append((rt.personBLAS[k], pb[o + i].model, RTScene.maskPeople)) } }
+            for (a, r) in charRanges.enumerated() where a < rt.charBLAS.count {
+                for i in r.0..<(r.0 + r.1) where simd_distance_squared(SIMD3(cb[i].model.columns.3.x, cb[i].model.columns.3.y, cb[i].model.columns.3.z), eye) < 140 * 140 { dyn.append((rt.charBLAS[a], cb[i].model, RTScene.maskPeople)) }
+            }
+            for k in 0..<personRanges.count { let (o, n) = personRanges[k]; for i in 0..<n where simd_distance_squared(SIMD3(pb[o + i].model.columns.3.x, pb[o + i].model.columns.3.y, pb[o + i].model.columns.3.z), eye) < 140 * 140 { dyn.append((rt.personBLAS[k], pb[o + i].model, RTScene.maskPeople)) } }
             for c in game.traffic.cars where c.visible { dyn.append((rt.carBLAS[c.type] ?? -1, c.model, RTScene.maskVehicle)) }
             for i in 0..<nBikes { dyn.append((rt.bikeBLAS, bkb[i], RTScene.maskVehicle)) }
             if tr.state != .wait { dyn.append((rt.trainBLAS, float4x4.translation(SIMD3(tr.x, game.railTop, game.railZ)), RTScene.maskVehicle)) }
@@ -456,7 +470,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let enc = cmd.makeRenderCommandEncoder(descriptor: rp) {
             enc.label = "scene"
             common(enc, tlas: tlas, useRT: useRT)
-            encodeScene(enc, eye: eye, vp: vp, personRanges: personRanges, nBirds: nBirds, nKoi: nKoi, nBikes: nBikes)
+            encodeScene(enc, eye: eye, vp: vp, personRanges: personRanges, charRanges: charRanges, nBirds: nBirds, nKoi: nKoi, nBikes: nBikes)
             enc.endEncoding()
         }
         // water & particles over a copy of the scene (screen-space reflections)
@@ -594,7 +608,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     // MARK: - scene
-    private func encodeScene(_ enc: MTLRenderCommandEncoder, eye: SIMD3<Float>, vp: float4x4, personRanges: [(Int, Int)], nBirds: Int, nKoi: Int, nBikes: Int) {
+    private func encodeScene(_ enc: MTLRenderCommandEncoder, eye: SIMD3<Float>, vp: float4x4, personRanges: [(Int, Int)], charRanges: [(Int, Int)], nBirds: Int, nKoi: Int, nBikes: Int) {
         let planes = frustum(vp)
         enc.setDepthStencilState(dsOpaque)
         // static opaque
@@ -701,6 +715,27 @@ final class Renderer: NSObject, MTKViewDelegate {
                 guard let m = people[k] else { continue }
                 bind(enc, m, inst: personBufs[fi], instOffset: r.0 * MemoryLayout<PersonInst>.stride)
                 drawMesh(enc, m, instances: r.1)
+            }
+        }
+        // manga people: toon-shaded bodies, then their ink outlines (back faces pushed out along the normals)
+        if let lib = game.chars, let pc = ps["char"], let pl = ps["charLine"], charRanges.contains(where: { $0.1 > 0 }) {
+            for pass in 0..<2 {
+                enc.setRenderPipelineState(pass == 0 ? pc : pl)
+                enc.setCullMode(pass == 0 ? .back : .front)
+                var co = SIMD4<Float>(pass == 0 ? 0 : 0.0019, 0, 0, 0)
+                enc.setVertexBytes(&co, length: 16, index: 11)
+                if pass == 0 { enc.setFragmentTexture(lib.faces, index: 0) }
+                for (a, r) in charRanges.enumerated() where r.1 > 0 {
+                    let A = lib.arch[a]
+                    enc.setVertexBuffer(lib.buf, offset: A.pos, index: 0)
+                    enc.setVertexBuffer(lib.buf, offset: A.nrm, index: 1)
+                    enc.setVertexBuffer(lib.buf, offset: A.sp, index: 2)
+                    enc.setVertexBuffer(lib.buf, offset: A.pv, index: 3)
+                    enc.setVertexBuffer(lib.buf, offset: A.uv, index: 4)
+                    enc.setVertexBuffer(lib.buf, offset: A.fl, index: 5)
+                    enc.setVertexBuffer(charBufs[fi], offset: r.0 * MemoryLayout<CharInst>.stride, index: 6)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: A.ic, indexType: .uint32, indexBuffer: lib.buf, indexBufferOffset: A.idx, instanceCount: r.1)
+                }
             }
         }
         // carp streamers & birds

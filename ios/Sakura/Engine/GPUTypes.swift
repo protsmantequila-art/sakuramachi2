@@ -44,6 +44,7 @@ struct MatU {
 }
 struct PointLightGPU { var posR: SIMD4<Float>; var colI: SIMD4<Float> }
 struct PersonInst { var model: float4x4; var anim: SIMD4<Float>; var colA: SIMD4<Float>; var colB: SIMD4<Float> }
+struct CharInst { var model: float4x4; var anim: SIMD4<Float>; var colA: SIMD4<Float>; var colB: SIMD4<Float>; var face: SIMD4<Float> }
 struct PostU {
     var sun = SIMD4<Float>(repeating: 0)              // uv, on-screen factor, ray strength
     var p = SIMD4<Float>(1, 0.42, 0.92, 1)            // exposure, bloom strength, threshold, aspect

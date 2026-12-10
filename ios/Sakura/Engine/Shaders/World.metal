@@ -255,6 +255,125 @@ vertex VOut vs_person(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.pos = F.viewProj * w; o.cur = F.viewProjNJ * w; o.prev = F.prevViewProj * w;
     return o;
 }
+// ------------------------------------------------------------------ manga people: toon shading, face atlas, ink outlines
+struct CharInst { float4x4 model; float4 anim; float4 colA; float4 colB; float4 face; };   // face: eye style, mouth, extra, seed (+2 while talking)
+struct CVOut {
+    float4 pos [[position]];
+    float3 wpos; float3 nrm; float2 uv; float3 col; float fw; float hair; float4 sel; float4 cur; float4 prev;
+};
+inline float3 charSlot(float sl, CharInst ci) {
+    int s = int(sl + 0.5);
+    switch (s) {
+        case 0: return pUnpack(ci.colA.x);
+        case 1: return pUnpack(ci.colA.y);
+        case 2: return pUnpack(ci.colA.z);
+        case 3: return pUnpack(ci.colB.x);
+        case 4: return pUnpack(ci.colB.y);
+        case 5: return pUnpack(ci.colB.z);
+        case 6: return float3(0.81, 0.797, 0.766);    // white
+        case 7: return float3(0.0126, 0.0066, 0.0078); // ink
+        case 8: return float3(0.536, 0.0153, 0.021);   // red
+        case 9: return float3(0.694, 0.41, 0.041);     // gold
+        case 10: return float3(0.0126, 0.0171, 0.0584);// navy
+        case 11: return float3(0.148, 0.066, 0.028);   // wood
+        case 12: return float3(0.33, 0.33, 0.35);      // grey
+        case 13: return float3(0.9, 0.4, 0.536);       // pink
+        default: return float3(0.019, 0.022, 0.055);   // socks
+    }
+}
+vertex CVOut vs_char(uint vid [[vertex_id]], uint iid [[instance_id]],
+                     device const packed_float3* P [[buffer(0)]], device const packed_float3* N [[buffer(1)]],
+                     device const float2* SP [[buffer(2)]], device const packed_float3* PV [[buffer(3)]],
+                     device const float2* UV [[buffer(4)]], device const float* FL [[buffer(5)]],
+                     device const CharInst* I [[buffer(6)]], constant FrameU& F [[buffer(10)]], constant float4& CO [[buffer(11)]]) {
+    CharInst ci = I[iid];
+    float2 sp = SP[vid]; float3 p = float3(P[vid]), n = float3(N[vid]), pv = float3(PV[vid]);
+    float fl = FL[vid], lnz = n.z;
+    float2 lr = pLimb(sp.y, ci.anim);
+    if (sp.y > 0.5) { p = pv + pRotZ(pRotX(p - pv, lr.x), lr.y); n = pRotZ(pRotX(n, lr.x), lr.y); }
+    p.y += abs(sin(ci.anim.x)) * 0.03 * ci.anim.y * step(ci.anim.z, 0.5);
+    CVOut o;
+    if (CO.x > 0.0) {
+        if (fl > 1.5) {   // too thin to carry an outline: drop the triangle
+            o.pos = float4(0.0, 0.0, -2.0, 1.0); o.wpos = 0.0; o.nrm = float3(0, 1, 0); o.uv = 0.0; o.col = 0.0; o.fw = 0.0; o.hair = 0.0; o.sel = 0.0; o.cur = o.pos; o.prev = o.pos;
+            return o;
+        }
+        float3 origin = (ci.model * float4(0.0, 1.2, 0.0, 1.0)).xyz;
+        float d = length(F.camPos.xyz - origin);
+        p += n * clamp(d * CO.x, 0.0032, 0.05);
+    }
+    float4 w = ci.model * float4(p, 1.0);
+    o.wpos = w.xyz; o.nrm = normalize((ci.model * float4(n, 0.0)).xyz);
+    o.uv = UV[vid];
+    o.col = charSlot(sp.x, ci);
+    o.fw = (fl > 0.5 && fl < 1.5) ? smoothstep(0.25, 0.55, lnz) : 0.0;
+    o.hair = abs(sp.x - 1.0) < 0.5 ? 1.0 : 0.0;
+    // blinking and talking
+    float t = ci.anim.w, seed = fract(ci.face.w);
+    bool closed = fract(t / 3.7 + seed * 3.1) < 0.035;
+    float mouth = ci.face.y;
+    if (ci.face.w >= 2.0 && fract(t * 4.3) < 0.5) mouth = 1.0;
+    o.sel = float4(ci.face.x, mouth, ci.face.z, closed ? 1.0 : 0.0);
+    o.pos = F.viewProj * w; o.cur = F.viewProjNJ * w; o.prev = F.prevViewProj * w;
+    return o;
+}
+fragment GOut fs_char(CVOut in [[stage_in]], constant FrameU& F [[buffer(10)]], device const PointLight* lights [[buffer(13)]],
+                      texture2d<float> faces [[texture(0)]], depth2d<float> sm [[texture(9)]] RT_PARAMS) {
+    float3 alb = in.col;
+    if (in.fw > 0.001 && all(in.uv > 0.0) && all(in.uv < 1.0)) {
+        constexpr sampler sF(filter::linear, mip_filter::linear, address::clamp_to_edge);
+        float2 uv = in.uv;
+        float4 ex = faces.sample(sF, float2((in.sel.z + uv.x) / 8.0, (3.0 + uv.y) / 4.0));
+        alb = mix(alb, ex.rgb, ex.a * in.fw);
+        float4 mo = faces.sample(sF, float2((in.sel.y + uv.x) / 8.0, (2.0 + uv.y) / 4.0));
+        alb = mix(alb, mo.rgb, mo.a * in.fw);
+        float4 ey = faces.sample(sF, float2((in.sel.x + uv.x) / 8.0, (in.sel.w + uv.y) / 4.0));
+        alb = mix(alb, ey.rgb, ey.a * in.fw);
+    }
+    float3 N = normalize(in.nrm), V = normalize(F.camPos.xyz - in.wpos), L = F.lightDir.xyz;
+    float nl = dot(N, L), sh = 1.0;
+    if (F.lightDir.w > 0.0005 && nl > -0.05) {
+#ifndef SAKURA_NO_RT
+        if (F.flags.x > 0.5) sh = rtVisibility(in.wpos + N * 0.04 + L * 0.03, L, 900.0, 0xFBu RT_ARGS);
+        else
+#endif
+        if (F.flags.z > 0.5) sh = shadowMapPCF(in.wpos, N, F, sm);
+    }
+    // two tones with a crisp terminator; faces stay light (anime faces carry no hard shading)
+    float lit = smoothstep(0.0, 0.09, nl) * sh;
+    lit = max(lit, in.fw * mix(0.35, 0.85, sh));
+    float3 key = F.lightCol.rgb;
+    float hemiT = N.y * 0.5 + 0.5;
+    float3 amb = mix(F.ground.rgb * 0.9 + F.amb.rgb * 0.22, F.amb.rgb * 0.78 + F.zen.rgb * 0.22, hemiT);
+    float3 shadeTone = amb * 1.2 + key * 0.16;
+    float3 litTone = amb * 0.9 + key * 0.95;
+    float3 c = alb * mix(shadeTone, litTone, lit);
+    if (in.hair > 0.5) {   // the glossy ring on anime hair
+        float b = dot(N, normalize(V + float3(0.0, 1.4, 0.0)));
+        c += (key * 0.7 + amb * 0.3) * alb * 0.6 * smoothstep(0.8, 0.86, b) * (1.0 - smoothstep(0.9, 0.97, b)) * max(sh, 0.3);
+    }
+    float rim = pow(1.0 - saturate(dot(N, V)), 3.0) * smoothstep(-0.3, 0.3, nl + 0.2);
+    c += (key * 0.22 + amb * 0.12) * rim;
+    int nLights = int(F.lightInfo.x);
+    for (int i = 0; i < nLights; i++) {
+        float3 d = lights[i].posR.xyz - in.wpos; float r = lights[i].posR.w, dd = dot(d, d);
+        if (dd > r * r) continue;
+        float dist = sqrt(dd); float3 l = d / max(dist, 1e-3);
+        float att = pow(clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0), 2.0) / max(dd, 0.01) * 0.31831;
+        float w = smoothstep(-0.1, 0.15, dot(N, l)) * 0.8 + 0.2;
+        c += alb * lights[i].colI.rgb * lights[i].colI.a * w * att;
+    }
+    c = applyFog(c, in.wpos, F);
+    GOut o; o.color = float4(c, 1.0); o.motion = motionVector(in.cur, in.prev);
+    return o;
+}
+fragment GOut fs_char_line(CVOut in [[stage_in]], constant FrameU& F [[buffer(10)]]) {
+    float3 c = in.col * 0.07 + float3(0.008, 0.005, 0.006);
+    c = applyFog(c, in.wpos, F);
+    GOut o; o.color = float4(c, 1.0); o.motion = motionVector(in.cur, in.prev);
+    return o;
+}
+
 // vertex-coloured, lit (people, cars, birds, bikes…)
 fragment GOut fs_flat(VOut in [[stage_in]], constant FrameU& F [[buffer(10)]], constant MatU& M [[buffer(12)]], device const PointLight* lights [[buffer(13)]],
                       depth2d<float> sm [[texture(9)]] RT_PARAMS) {

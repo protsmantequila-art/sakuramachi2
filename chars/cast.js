@@ -1,0 +1,62 @@
+// Every body that walks around 桜町: townspeople archetypes (coloured per person in the app) and the story cast.
+import { SLOT } from './body.js';
+import { EYE, MOUTH, EXTRA } from './faces.js';
+const S = SLOT;
+
+// default colours for previews: skin, hair, top, bottom, shoes, accent
+export const ARCH = [
+  // ---- townspeople
+  { id: 'man_a', kind: 'man', build: 'male', face: [EYE.male, MOUTH.smile, EXTRA.none], cols: [0xf0cdb4, 0x2a1d17, 0x3d4a63, 0x2a2f3a, 0x2a2420, 0xe9e7e1],
+    outfit: { bottom: 'pants', sleeve: 'long', vneck: S.acc, vneckDepth: 0.09, buttons: 0 }, hair: { style: 'short', bangs: 7, bangLen: 0.42, bangW: 0.04, side: 0, crown: 9, nape: -0.5, part: 0.3, crownEnd: -0.45 } },
+  { id: 'man_b', kind: 'man', build: 'male', face: [EYE.male, MOUTH.flat, EXTRA.none], cols: [0xe8c4a8, 0x1c1a1e, 0x6b7f5a, 0x3e5878, 0xe8e6e0, 0x2a2420],
+    outfit: { bottom: 'pants', sleeve: 'long', shoe: 'sneaker', hood: S.top }, hair: { style: 'short', bangs: 6, bangLen: 0.35, bangW: 0.045, crown: 8, spiky: 7, nape: -0.45 } },
+  { id: 'man_suit', kind: 'man', build: 'male', face: [EYE.male, MOUTH.smile, EXTRA.none], cols: [0xf0cdb4, 0x241d1b, 0x2b3346, 0x2b3346, 0x1c1c1e, 0x7a2a2a],
+    outfit: { bottom: 'pants', sleeve: 'long', vneck: S.white, vneckDepth: 0.12, tie: S.acc, cuff: S.white }, hair: { style: 'short', bangs: 6, bangLen: 0.5, bangW: 0.042, crown: 9, sweep: 0.35, nape: -0.5 } },
+  { id: 'woman_long', kind: 'woman', build: 'female', face: [EYE.soft, MOUTH.smile, EXTRA.none], cols: [0xf6dcc9, 0x3b2a22, 0xf2c4cf, 0xeeeae0, 0x8a5a3a, 0xc94f5c],
+    outfit: { sleeve: 'long', skirt: { hem: 0.38, flare: 0.06 }, shoe: 'shoe' }, hair: { style: 'long', bangs: 9, bangLen: 0.2, side: 0.12, len: 0.5, crown: 10 } },
+  { id: 'woman_bob', kind: 'woman', build: 'female', face: [EYE.soft, MOUTH.gentle, EXTRA.none], cols: [0xf3d6c2, 0x241d1b, 0xd2bc94, 0x2d3550, 0x2a2420, 0xf4f2ee],
+    outfit: { sleeve: 'long', skirt: { hem: 0.3, flare: 0.05 }, vneck: S.acc, vneckDepth: 0.08 }, hair: { style: 'bob', bangs: 9, bangLen: 0.14, side: 0.05, len: 0.15, crown: 11, blunt: true } },
+  { id: 'woman_pony', kind: 'woman2', build: 'female', face: [EYE.bright, MOUTH.smile, EXTRA.none], cols: [0xf6dcc9, 0x4f3627, 0xbcd4ea, 0x3e5878, 0xe8e6e0, 0x34507a],
+    outfit: { bottom: 'pants', sleeve: 'long', shoe: 'sneaker' }, hair: { style: 'pony', bangs: 8, bangLen: 0.22, side: 0.06, crown: 9, len: 0.3 } },
+  { id: 'schoolgirl_a', kind: 'schoolgirl', build: 'female', face: [EYE.bright, MOUTH.smile, EXTRA.none], cols: [0xf6dcc9, 0x2f241e, 0xf6f6f2, 0x24294a, 0x3a2a22, 0x23284a],
+    outfit: { sleeve: 'long', cuff: S.acc, detail: 'sailor', skirt: { hem: 0.58, flare: 0.09, pleats: 0.05 }, sock: S.navy, sockFrom: 0.12, shoe: 'shoe' }, hair: { style: 'long', bangs: 9, bangLen: 0.18, side: 0.1, len: 0.42, crown: 10 } },
+  { id: 'schoolgirl_b', kind: 'schoolgirl', build: 'female', face: [EYE.soft, MOUTH.cat, EXTRA.none], cols: [0xf3d6c2, 0x1c1a1e, 0xf6f6f2, 0x2b2f3d, 0x2a201c, 0x23284a],
+    outfit: { sleeve: 'long', cuff: S.acc, detail: 'sailor', skirt: { hem: 0.58, flare: 0.09, pleats: 0.05 }, sock: S.navy, sockFrom: 0.12, shoe: 'shoe' }, hair: { style: 'twin', bangs: 9, bangLen: 0.16, side: 0.04, crown: 10, len: 0.3, tie: S.red } },
+  { id: 'schoolboy', kind: 'schoolboy', build: 'male', face: [EYE.male, MOUTH.smile, EXTRA.none], cols: [0xf0cdb4, 0x1c1a1e, 0x1d1f26, 0x1b1d23, 0x2a2420, 0x1d1f26],
+    outfit: { bottom: 'pants', sleeve: 'long', detail: 'gakuran' }, hair: { style: 'short', bangs: 7, bangLen: 0.3, bangW: 0.042, crown: 9, spiky: 5, nape: -0.45 } },
+  { id: 'kid_boy', kind: 'kid', build: 'kid', face: [EYE.kid, MOUTH.grin, EXTRA.none], cols: [0xf3d6c2, 0x1c1a1e, 0x7cc3e8, 0x2a3550, 0x4f86c6, 0xc23a3a],
+    outfit: { sleeve: 'short', bottom: 'shorts', legUpper: S.bottom, legLower: S.skin, kneeSlot: S.skin, sock: S.white, sockFrom: 0.7, shoe: 'sneaker' }, hair: { style: 'short', bangs: 7, bangLen: 0.25, bangW: 0.045, crown: 9, spiky: 4, nape: -0.4 } },
+  { id: 'kid_girl', kind: 'kid', build: 'kid', face: [EYE.kid, MOUTH.laugh, EXTRA.none], cols: [0xf6dcc9, 0x3b2a22, 0xf6d55c, 0xd94f5c, 0xe8e6e0, 0xd57aa0],
+    outfit: { sleeve: 'short', skirt: { hem: 0.36, flare: 0.08, pleats: 0.04 }, sock: S.white, sockFrom: 0.6, shoe: 'shoe' }, hair: { style: 'twin', bangs: 8, bangLen: 0.18, crown: 9, len: 0.22, tie: S.acc } },
+  { id: 'elder_m', kind: 'elder', build: 'elderM', face: [EYE.elder, MOUTH.gentle, EXTRA.wrinkles], cols: [0xe5bb9f, 0xc8c4be, 0x8a6f5b, 0x5d4a3c, 0x3a302a, 0x6b4a32],
+    outfit: { bottom: 'pants', sleeve: 'long', vneck: S.white, vneckDepth: 0.06, buttons: 4, buttonSlot: S.wood }, hair: { style: 'bald' } },
+  { id: 'elder_f', kind: 'elder', build: 'elderF', face: [EYE.elder, MOUTH.gentle, EXTRA.wrinkles], cols: [0xe5bb9f, 0xd6d3cf, 0x9a8fb0, 0x4a4f5a, 0x3a302a, 0x6b4a32],
+    outfit: { sleeve: 'long', skirt: { hem: 0.16, flare: 0.04 }, shawl: S.acc }, hair: { style: 'bun', bangs: 7, bangLen: 0.4, bangW: 0.045, crown: 11, sweep: 0.3 } },
+  { id: 'clerk', kind: 'clerk', build: 'male', face: [EYE.male, MOUTH.laugh, EXTRA.none], cols: [0xeccab2, 0x241d1b, 0xf4f2ee, 0x232a3a, 0x2a2420, 0x2b3a5c],
+    outfit: { bottom: 'pants', sleeve: 'short', apron: S.acc }, hair: { style: 'short', bangs: 6, bangLen: 0.35, crown: 9, nape: -0.45 }, acc: [{ headband: S.acc, knot: false }] },
+  { id: 'miko', kind: 'miko', build: 'female', face: [EYE.miko, MOUTH.smile, EXTRA.none], cols: [0xf6dcc9, 0x1c1a1e, 0xf7f6f2, 0xc4302b, 0xf4f2ee, 0xf7f6f2],
+    outfit: { sleeve: 'wide', bottom: 'pants', legWide: 0.05, shoe: 'tabi', cross: S.white, obi: S.bottom, obiH: 0.12, hipSlot: S.bottom }, hair: { style: 'hime', bangs: 11, bangLen: 0.2, side: 0.12, crown: 10, blunt: true, len: 0.58 } },
+  // ---- the story cast
+  { id: 'genzo', kind: 'elder', build: 'elderM', face: [EYE.elder, MOUTH.laugh, EXTRA.moustache], cols: [0xe5bb9f, 0xd6d3cf, 0x2b3a5c, 0x3b3b3e, 0x3a302a, 0xf4f2ee],
+    outfit: { bottom: 'pants', sleeve: 'long', cross: S.white, obi: S.ink, obiH: 0.05, towel: S.white }, hair: { style: 'bald' }, acc: [{ glasses: S.ink }] },
+  { id: 'koharu', kind: 'schoolgirl', build: 'female', face: [EYE.bright, MOUTH.laugh, EXTRA.none], cols: [0xf6dcc9, 0x6b4128, 0xf6f6f2, 0x24294a, 0x3a2a22, 0x23284a],
+    outfit: { sleeve: 'long', cuff: S.acc, detail: 'sailor', skirt: { hem: 0.6, flare: 0.09, pleats: 0.05 }, sock: S.navy, sockFrom: 0.12, shoe: 'shoe' }, hair: { style: 'sidepony', bangs: 9, bangLen: 0.18, side: 0.1, crown: 10, len: 0.36, ribbon: S.red } },
+  { id: 'kenta', kind: 'kid', build: 'kid', face: [EYE.kid, MOUTH.grin, EXTRA.bandaid], cols: [0xeccab2, 0x1c1a1e, 0xf6d55c, 0x2a3550, 0x4f86c6, 0xc23a3a],
+    outfit: { sleeve: 'short', bottom: 'shorts', legUpper: S.bottom, legLower: S.skin, kneeSlot: S.skin, sock: S.white, sockFrom: 0.7, shoe: 'sneaker' }, hair: { style: 'short', bangs: 6, bangLen: 0.28, crown: 8, nape: -0.4 }, acc: [{ cap: S.acc, back: true, visor: S.acc }] },
+  { id: 'daigo', kind: 'man', build: 'big', face: [EYE.male, MOUTH.grin, EXTRA.stubble], cols: [0xd9a984, 0x1c1a1e, 0x3e5878, 0x55585e, 0x1c1c1e, 0xf4f2ee],
+    outfit: { bottom: 'pants', sleeve: 'short', shoe: 'boots', vneck: S.white, vneckDepth: 0.07 }, hair: { style: 'short', bangs: 5, bangLen: 0.5, crown: 9, spiky: 6, nape: -0.45 }, acc: [{ headband: S.acc }] },
+  { id: 'matsuda', kind: 'man', build: 'big', face: [EYE.male, MOUTH.laugh, EXTRA.none], cols: [0xf0cfb8, 0x2f241e, 0x8a2a2a, 0x232a3a, 0x2a2420, 0xf6d55c],
+    outfit: { bottom: 'pants', sleeve: 'happi', collarBand: S.acc, obi: S.ink, obiH: 0.06, vneck: S.white, vneckDepth: 0.08 }, hair: { style: 'short', bangs: 6, bangLen: 0.55, bangW: 0.045, crown: 10, sweep: 0.6, nape: -0.5, volume: 0.02 }, acc: [{ glasses: S.gold }] },
+  { id: 'ekicho', kind: 'man', build: 'male', face: [EYE.male, MOUTH.smile, EXTRA.wrinkles], cols: [0xe5bb9f, 0x8f8c8a, 0x1f2a4a, 0x1f2a4a, 0x1c1c1e, 0xd4a940],
+    outfit: { bottom: 'pants', sleeve: 'long', vneck: S.white, vneckDepth: 0.1, tie: S.navy, buttons: 4, cuff: S.gold }, hair: { style: 'short', bangs: 0, crown: 10, nape: -0.5 }, acc: [{ cap: S.top, station: true, visor: S.ink }] },
+  { id: 'tome', kind: 'elder', build: 'elderF', face: [EYE.elder, MOUTH.gentle, EXTRA.wrinkles], cols: [0xe5bb9f, 0xf0ede8, 0x9a8fb0, 0x4a4f5a, 0x3a302a, 0x6b4a32],
+    outfit: { sleeve: 'wide', skirt: { hem: 0.1, flare: 0.02, slot: S.top }, cross: S.white, obi: S.acc, obiH: 0.09, shawl: S.acc, shoe: 'geta' }, hair: { style: 'bun', bangs: 7, bangLen: 0.45, crown: 12, sweep: 0.4, pin: S.red }, acc: [{ glasses: S.gold }] },
+  { id: 'ren', kind: 'schoolboy', build: 'male', face: [EYE.cool, MOUTH.flat, EXTRA.none], cols: [0xf3d6c2, 0x24242c, 0x1d1f26, 0x1b1d23, 0xe8e6e0, 0x3a7bd5],
+    outfit: { bottom: 'pants', sleeve: 'long', shoe: 'sneaker', vneck: S.acc, vneckDepth: 0.14, vneckWide: 0.07, hood: S.acc }, hair: { style: 'mid', bangs: 7, bangLen: 0.0, bangW: 0.05, side: 0.04, crown: 10, len: 0.12, sweep: -0.3, volume: 0.03 } },
+  { id: 'mio', kind: 'miko', build: 'female', face: [EYE.miko, MOUTH.smile, EXTRA.none], cols: [0xf6dcc9, 0x15131a, 0xf7f6f2, 0xc4302b, 0xf4f2ee, 0xf7f6f2],
+    outfit: { sleeve: 'wide', bottom: 'pants', legWide: 0.05, shoe: 'tabi', cross: S.white, obi: S.bottom, obiH: 0.12, hipSlot: S.bottom }, hair: { style: 'hime', bangs: 12, bangLen: 0.16, side: 0.16, crown: 11, blunt: true, len: 0.7 } },
+  { id: 'sakuya', kind: 'miko', build: 'female', face: [EYE.goddess, MOUTH.smile, EXTRA.none], cols: [0xfae6dc, 0xf3b3c8, 0xfbe4ec, 0xe88aa8, 0xf4f2ee, 0xd4a940],
+    outfit: { sleeve: 'wide', longSleeve: true, lining: S.white, skirt: { hem: 0.03, flare: 0.16, slot: S.bottom, hemLine: S.gold }, cross: S.white, crossW: 0.03, obi: S.acc, obiH: 0.1, obiBow: true, shoe: 'tabi' },
+    hair: { style: 'flow', bangs: 11, bangLen: 0.2, side: 0.2, crown: 12, len: 1.0, width: 0.21 }, acc: [{ flower: true }] },
+];
+export const STORY_IDS = ['genzo', 'koharu', 'kenta', 'daigo', 'matsuda', 'ekicho', 'tome', 'ren', 'mio', 'sakuya'];

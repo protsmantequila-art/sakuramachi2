@@ -9,6 +9,7 @@ import UIKit
 final class GameModel {
     enum State { case title, play, modal }
     let world: World
+    let chars: CharLib?
     let coll: Collision
     let tod: TimeOfDay
     let player = Player()
@@ -61,6 +62,7 @@ final class GameModel {
         let loader = MTKTextureLoader(device: device)
         let w = try World(device: device, loader: loader)
         world = w
+        chars = try? CharLib(device: device, loader: loader)
         let cl = Collision(world: w)
         coll = cl
         let C = w.consts
@@ -102,6 +104,7 @@ final class GameModel {
         player.onStep = { [weak self] k, run in guard let self = self else { return }; self.audio?.step(k, run: run, surface: self.surface()) }
         tod.update(dt: 0)
         story = StoryDirector(game: self)
+        if let c = chars { people.assign(c) }
     }
 
     // MARK: per frame

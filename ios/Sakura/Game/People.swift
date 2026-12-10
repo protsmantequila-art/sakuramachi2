@@ -80,6 +80,9 @@ final class Person {
     var hidden = false            // kept out of town by the story (e.g. the goddess by day)
     var challenger = false        // will play a casual card duel when greeted
     var near = false              // clerk: the player is still at the counter
+    var arch = -1                 // manga body type (CharLib)
+    var face = SIMD4<Float>(0, 0, 0, 0)   // eye style, mouth, extra, random seed
+    var height: Float = 1.95
     init(_ d: [String: Any], kindIndex: Int, routes: [String: Route], rng: inout Rng) {
         func f(_ k: String, _ def: Float = 0) -> Float { (d[k] as? NSNumber)?.floatValue ?? def }
         kind = d["kind"] as? String ?? "man"; self.kindIndex = kindIndex
@@ -95,8 +98,8 @@ final class Person {
         lines = (d["lines"] as? [[String]] ?? []).compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil }
         if d["cheer"] as? Bool ?? false { cheer = rng.range(4, 14) }
         ph = rng.range(0, TAU); amp = d["route"] is String ? 1 : 0
+        height = kind == "kid" ? 1.45 : 1.95
     }
-    var height: Float { kind == "kid" ? 1.45 : 1.95 }
 }
 
 /// Townspeople: walk their routes, keep their hours, pause, step aside for the player, say hello.
@@ -250,6 +253,41 @@ final class People {
                 if p.waiting && p.boarded && !trainDwell && t > p.backAt { p.boarded = false }
             }
         }
+    }
+    var byArch: [[Person]] = []
+    /// Give everyone a manga body: story characters their own, townspeople one of their kind's variants.
+    func assign(_ lib: CharLib) {
+        byArch = Array(repeating: [], count: lib.arch.count)
+        var r = Rng(77)
+        for (i, p) in list.enumerated() {
+            var a = 0
+            if let id = p.storyID, let k = lib.byID[id] { a = k }
+            else {
+                let v = lib.variants(p.kind)
+                if !v.isEmpty { a = v[(i * 7 + Int(r.next() * 97)) % v.count] }
+            }
+            let A = lib.arch[a]
+            p.arch = a
+            p.face = SIMD4(A.face.x, A.face.y, A.face.z, r.next())
+            // a little variety in the townspeople's expressions
+            if p.storyID == nil && r.chance(0.35) { p.face.y = r.pick([0, 5, 6, 4]) }
+            p.height = A.height * p.scale + 0.22
+            if p.storyID != nil && A.cols.count >= 6 { p.cols = A.cols.prefix(6).map { Float($0) } }
+            byArch[a].append(p)
+        }
+    }
+    func writeChars(arch a: Int, into ptr: UnsafeMutablePointer<CharInst>, max: Int, cam: SIMD3<Float>, time t: Float) -> Int {
+        var n = 0
+        for p in byArch[a] where n < max {
+            if !p.vis || abs(p.x - cam.x) + abs(p.z - cam.z) > 260 { continue }
+            let yOff = p.y + 0.005 - p.sit * (p.kind == "kid" ? 0.74 : 1)
+            let m = float4x4.translation(SIMD3(p.x, yOff, p.z)) * float4x4.rotationY(p.yaw) * float4x4.scale(p.scale)
+            let talking: Float = p.talk > 0.4 ? 2 : 0
+            ptr[n] = CharInst(model: m, anim: SIMD4(p.ph, p.amp, p.mode, t + p.face.w * 17), colA: SIMD4(p.cols[0], p.cols[1], p.cols[2], 0),
+                              colB: SIMD4(p.cols[3], p.cols[4], p.cols[5], 0), face: SIMD4(p.face.x, p.face.y, p.face.z, p.face.w + talking))
+            n += 1
+        }
+        return n
     }
     /// Fill the per-instance data of one body type; returns the number written.
     func writeInstances(kind k: Int, into ptr: UnsafeMutablePointer<PersonInst>, max: Int, cam: SIMD3<Float>, time t: Float) -> Int {

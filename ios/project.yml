@@ -32,6 +32,13 @@ targets:
       - path: Sakura/Resources/tex
         type: folder
         buildPhase: resources
+      - path: Sakura/Resources/chars.json
+        buildPhase: resources
+      - path: Sakura/Resources/chars.bin
+        buildPhase: resources
+      - path: Sakura/Resources/portraits
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: town.sakuramachi.app
