@@ -14,6 +14,8 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 75
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -65,6 +67,21 @@ jobs:
           cp sim-stdout.txt sim-stderr.txt shots/ 2>/dev/null || true
           find ~/Library/Logs/DiagnosticReports -name "Sakuramachi*" -mmin -30 -exec cp {} shots/ \; 2>/dev/null || true
           ls -la shots
+          cat shots/log.txt shots/sim-stdout.txt shots/sim-stderr.txt 2>/dev/null || true
+
+      - name: Publish test views to the ci-shots branch
+        if: always() && steps.sim.outcome != 'skipped'
+        continue-on-error: true
+        working-directory: ios
+        run: |
+          rm -rf /tmp/pub && mkdir -p /tmp/pub
+          for f in shots/*.png; do [ -f "$f" ] || continue; sips -s format jpeg -s formatOptions 82 -Z 1600 "$f" --out "/tmp/pub/$(basename "${f%.png}").jpg" >/dev/null; done
+          cp shots/*.txt shots/*.ips /tmp/pub/ 2>/dev/null || true
+          cd /tmp/pub
+          git init -q -b ci-shots
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Simulator test views for ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots
 
       - name: Upload test views
         if: always()
