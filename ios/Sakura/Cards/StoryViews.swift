@@ -3,6 +3,10 @@ import UIKit
 
 // MARK: - dialogue box
 struct DialogueView: View {
+    static func optionColor(_ label: String) -> Color {
+        let hot = label.contains("对战") || label.contains("一局") || label.contains("开始")
+        return hot ? Color(red: 0.92, green: 0.42, blue: 0.55) : Color.black.opacity(0.55)
+    }
     @ObservedObject var hud: HUD
     let story: StoryDirector
     @State private var shown = 0
@@ -22,7 +26,7 @@ struct DialogueView: View {
                             ForEach(d.options) { o in
                                 Button { story.choose(o) } label: {
                                     Text(o.label).font(.system(size: 18, weight: .bold)).padding(.horizontal, 22).padding(.vertical, 12)
-                                        .background(Capsule().fill(o.label.contains("对战") || o.label.contains("一局") || o.label.contains("开始") ? Color(red: 0.92, green: 0.42, blue: 0.55) : Color.black.opacity(0.55)))
+                                        .background(Capsule().fill(DialogueView.optionColor(o.label)))
                                         .overlay(Capsule().stroke(.white.opacity(0.5), lineWidth: 1))
                                         .foregroundStyle(.white)
                                 }

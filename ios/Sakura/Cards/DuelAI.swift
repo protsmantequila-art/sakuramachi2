@@ -18,9 +18,15 @@ final class DuelAI {
 
     /// What the opponent shows: strongest face-up attack-position spirit.
     private func visibleMaxAtk(_ side: DuelSide) -> Int {
-        side.spirits.compactMap { $0 }.filter { $0.faceUp && !$0.defense }.map { $0.atk }.max() ?? 0
+        var m = 0
+        for x in side.spirits { if let x = x, x.faceUp, !x.defense { m = max(m, x.atk) } }
+        return m
     }
-    private func myBestAtk(_ side: DuelSide) -> Int { side.spirits.compactMap { $0 }.filter { $0.faceUp }.map { $0.atk }.max() ?? 0 }
+    private func myBestAtk(_ side: DuelSide) -> Int {
+        var m = 0
+        for x in side.spirits { if let x = x, x.faceUp { m = max(m, x.atk) } }
+        return m
+    }
 
     func next(_ g: Duel, _ p: Int) -> DuelAction {
         let S = g.s, me = S.side[p], op = S.side[1 - p]
@@ -32,7 +38,9 @@ final class DuelAI {
             if let a = equipAction(g, p, me, op) { return a }
             if let a = flipAction(g, p, me, op) { return a }
             if let a = positionAction(g, p, me, op, main2: S.phase == .main2) { return a }
-            if S.phase == .main1 && g.canEnterBattle(p) && me.spirits.contains(where: { $0 != nil && $0!.faceUp && !$0!.defense && !$0!.attacked }) { return .enterBattle }
+            var ready = false
+            for x in me.spirits { if let x = x, x.faceUp, !x.defense, !x.attacked { ready = true } }
+            if S.phase == .main1 && ready && g.canEnterBattle(p) { return .enterBattle }
             return .endTurn
         case .battle:
             if let a = attackAction(g, p, me, op) { return a }
@@ -63,7 +71,7 @@ final class DuelAI {
                 }
                 if let b = best, bv >= 1500 || bv >= mine || level == 0 { return .spell(hand: h, target: b) }
             case .allDefense:
-                if opMax > mine && op.spirits.compactMap({ $0 }).filter({ $0.faceUp && !$0.defense }).count >= 1 { return .spell(hand: h, target: nil) }
+                if opMax > mine { return .spell(hand: h, target: nil) }
             case .revive:
                 if let gi = g.bestGraveSpirit(p), CardDB.card(me.grave[gi]).atk >= 1400 { return .spell(hand: h, target: nil) }
             default: break
@@ -73,7 +81,10 @@ final class DuelAI {
     }
     private func summonAction(_ g: Duel, _ p: Int, _ me: DuelSide, _ op: DuelSide) -> DuelAction? {
         let opMax = visibleMaxAtk(op)
-        let own = (0..<5).compactMap { i in me.spirits[i].map { (i, $0) } }.sorted { $0.1.atk + $0.1.def / 3 < $1.1.atk + $1.1.def / 3 }
+        var own: [(Int, FieldSpirit)] = []
+        for i in 0..<5 { if let x = me.spirits[i] { own.append((i, x)) } }
+        func worth(_ x: FieldSpirit) -> Int { x.atk + x.def / 3 }
+        own.sort { worth($0.1) < worth($1.1) }
         var best: (score: Int, h: Int, trib: [Int], card: Card)?
         for (h, hc) in me.hand.enumerated() {
             let c = CardDB.card(hc.card)
@@ -82,7 +93,8 @@ final class DuelAI {
             var trib: [Int] = []
             if c.tributes > 0 {
                 let fodder = own.prefix(c.tributes)
-                let lost = fodder.reduce(0) { $0 + $1.1.atk + $1.1.def / 4 }
+                var lost = 0
+                for f in fodder { lost += f.1.atk + f.1.def / 4 }
                 score -= lost + 150 * c.tributes
                 if score < 200 && !(level == 0 && rng.chance(0.4)) { continue }
                 trib = fodder.map { $0.0 }
@@ -106,10 +118,13 @@ final class DuelAI {
             let c = CardDB.card(hc.card)
             guard c.kind == .spell, case .equip = c.effect, g.canActivate(p, hand: h), let tg = g.spellTargets(p, c), !tg.isEmpty else { continue }
             // prefer the strongest attacker that hasn't attacked yet
-            let z = tg.max { a, b in
-                let A = me.spirits[a]!, B = me.spirits[b]!
-                return (A.defense ? A.def : A.atk + (A.attacked ? -2000 : 0)) < (B.defense ? B.def : B.atk + (B.attacked ? -2000 : 0))
-            }!
+            func strength(_ z: Int) -> Int {
+                let A = me.spirits[z]!
+                if A.defense { return A.def }
+                return A.atk - (A.attacked ? 2000 : 0)
+            }
+            var z = tg[0]
+            for t in tg where strength(t) > strength(z) { z = t }
             return .spell(hand: h, target: z)
         }
         return nil
@@ -134,7 +149,8 @@ final class DuelAI {
         return nil
     }
     private func attackAction(_ g: Duel, _ p: Int, _ me: DuelSide, _ op: DuelSide) -> DuelAction? {
-        let attackers = (0..<5).filter { g.canAttack(p, $0) }.sorted { me.spirits[$0]!.atk > me.spirits[$1]!.atk }
+        var attackers = (0..<5).filter { g.canAttack(p, $0) }
+        attackers.sort { (me.spirits[$0]?.atk ?? 0) > (me.spirits[$1]?.atk ?? 0) }
         for z in attackers {
             let a = me.spirits[z]!.atk
             if op.spiritCount == 0 { return .attack(zone: z, target: nil) }
