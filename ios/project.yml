@@ -1,0 +1,48 @@
+name: Sakuramachi
+options:
+  bundleIdPrefix: town.sakuramachi
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "2"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_BITCODE: NO
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Sakuramachi:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: Sakura/App
+      - path: Sakura/Engine
+      - path: Sakura/Game
+      - path: Sakura/Assets.xcassets
+      - path: Sakura/Resources/world.json
+        buildPhase: resources
+      - path: Sakura/Resources/world.bin
+        buildPhase: resources
+      - path: Sakura/Resources/tex
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: town.sakuramachi.app
+        PRODUCT_NAME: Sakuramachi
+        INFOPLIST_FILE: Sakura/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MTL_LANGUAGE_REVISION: Metal31
+        MTL_FAST_MATH: YES
+        MTL_HEADER_SEARCH_PATHS: $(SRCROOT)/Sakura/Engine/Shaders
+        "MTL_PREPROCESSOR_DEFINITIONS[sdk=iphonesimulator*]": SAKURA_NO_RT=1
+        SWIFT_OPTIMIZATION_LEVEL: -O
+        GCC_OPTIMIZATION_LEVEL: s
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO

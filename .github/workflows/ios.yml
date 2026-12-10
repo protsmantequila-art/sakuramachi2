@@ -1,0 +1,115 @@
+name: Build iPad app
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build for the simulator (shader + Swift compile check)
+        working-directory: ios
+        run: |
+          set +e
+          xcodebuild -project Sakuramachi.xcodeproj -scheme Sakuramachi -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 build > build-sim.log 2>&1
+          code=$?
+          grep -E "(error|warning: unused|fatal):" build-sim.log | grep -v "^ld: warning" | sort -u | head -150 > errors-sim.txt
+          if [ $code -ne 0 ]; then echo "::group::errors"; cat errors-sim.txt; echo "::endgroup::"; tail -60 build-sim.log; fi
+          exit $code
+
+      - name: Render test views in the simulator
+        id: sim
+        continue-on-error: true
+        working-directory: ios
+        run: |
+          set -x
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          c = [x for k, v in d.items() if 'iOS' in k for x in v if 'iPad Pro' in x['name']] or [x for k, v in d.items() if 'iOS' in k for x in v if 'iPad' in x['name']]
+          print(c[-1]['udid'])")
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/Sakuramachi.app
+          xcrun simctl launch --stdout="$PWD/sim-stdout.txt" --stderr="$PWD/sim-stderr.txt" "$UDID" town.sakuramachi.app -autotest
+          DATA=$(xcrun simctl get_app_container "$UDID" town.sakuramachi.app data)
+          for i in $(seq 1 150); do
+            [ -f "$DATA/Documents/autotest/done" ] && break
+            sleep 4
+          done
+          mkdir -p shots
+          cp -R "$DATA/Documents/autotest/." shots/ || true
+          xcrun simctl io "$UDID" screenshot shots/zz_screen.png || true
+          cp sim-stdout.txt sim-stderr.txt shots/ 2>/dev/null || true
+          find ~/Library/Logs/DiagnosticReports -name "Sakuramachi*" -mmin -30 -exec cp {} shots/ \; 2>/dev/null || true
+          ls -la shots
+
+      - name: Upload test views
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-shots
+          path: |
+            ios/shots
+            ios/errors-sim.txt
+          if-no-files-found: ignore
+
+      - name: Build for iPad (unsigned)
+        working-directory: ios
+        run: |
+          set +e
+          xcodebuild -project Sakuramachi.xcodeproj -scheme Sakuramachi -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build-dev.log 2>&1
+          code=$?
+          grep -E "(error|fatal):" build-dev.log | sort -u | head -150 > errors-dev.txt
+          if [ $code -ne 0 ]; then echo "::group::errors"; cat errors-dev.txt; echo "::endgroup::"; tail -60 build-dev.log; fi
+          exit $code
+
+      - name: Package the IPA
+        working-directory: ios
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/dev/Build/Products/Release-iphoneos/Sakuramachi.app Payload/
+          zip -qry Sakuramachi.ipa Payload
+          ls -la Sakuramachi.ipa
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sakuramachi-ipa
+          path: ios/Sakuramachi.ipa
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            ios/build-sim.log
+            ios/build-dev.log
+            ios/errors-sim.txt
+            ios/errors-dev.txt
+          if-no-files-found: ignore

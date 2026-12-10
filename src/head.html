@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>桜町 · 樱花小镇漫步</title>
+<meta name="claude:search" content="A first-person 3D exploration game of a lively anime-style Japanese seaside town in cherry blossom season, made with three.js. Walk a lantern-lit sakura river under carp streamers, greet townspeople, watch cars wait at a level crossing while a small train passes, climb to a pagoda framing Mount Fuji at a Diamond Fuji sunset, and fill a stamp rally booklet. Plays with keyboard and mouse or touch on iPad; day and night follow the real local clock.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="桜町">
+<meta name="theme-color" content="#0b1020">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@500;700;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: quiet and nostalgic, a spring walk; few words, lots of air.
+IDEA: a Japanese town stamp-rally booklet (スタンプラリー台紙) laid over a living anime background.
+PICTURE: the full-bleed real-time 3D town; UI floats like slips of washi paper.
+COLOUR and TYPE: sumi ink on washi, vermilion seal, sakura pink; Noto Serif JP titles, Noto Sans SC text.
+LAYOUT: canvas fills the screen; title card lower-left; HUD in corners; booklet centred.
+*/
+:root{--sal:env(safe-area-inset-left,0px);--sab:env(safe-area-inset-bottom,0px);--washi:#f7f2e8;--washi2:#ece3d1;--ink:#1d1a16;--shu:#cf3b27;--sakura:#f4c3d0;--mute:#71675c;--night:#0b1020;
+--serif:"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho","YuMincho","Songti SC","SimSun",serif;
+--sans:"Noto Sans SC","Hiragino Sans","PingFang SC","Microsoft YaHei","Yu Gothic UI","Meiryo",sans-serif;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--night);color:var(--ink);font:16px/1.55 var(--sans);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+html.touch body{position:fixed;inset:0;touch-action:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+.hidden{display:none!important}
+kbd{display:inline-block;min-width:1.7em;padding:0 .45em;border-radius:5px;background:var(--ink);color:var(--washi);font:600 13px/1.7 var(--sans);text-align:center}
+button,select,input{font:inherit}
+button{cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="0"></canvas>
+
+<style>
+#loading{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(120% 90% at 30% 20%,#25305a 0%,#0b1020 60%);color:#f7f2e8;transition:opacity .9s}
+#loading .in{width:min(420px,84vw);text-align:center}
+#loading h1{font:900 clamp(56px,12vw,96px)/1 var(--serif);margin:0 0 6px;letter-spacing:.08em}
+#loading .sub{font:500 14px/1.6 var(--serif);letter-spacing:.35em;opacity:.7;margin-bottom:34px}
+.bar{height:3px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f4c3d0,#fff);transition:width .25s}
+#ldtext{margin-top:12px;font-size:13px;opacity:.75;min-height:1.5em}
+#ldwarn{margin-top:18px;font-size:13px;color:#ffd2c8;display:none;line-height:1.7}
+</style>
+<div id="loading"><div class="in">
+  <h1>桜町</h1>
+  <div class="sub">さくらまち · 春の散歩</div>
+  <div class="bar"><i id="ldfill"></i></div>
+  <div id="ldtext">正在准备…</div>
+  <div id="ldwarn"></div>
+</div></div>
+
+<style>
+#title{position:fixed;inset:0;z-index:20;pointer-events:none;background:linear-gradient(90deg,rgba(8,10,20,.62) 0%,rgba(8,10,20,.28) 38%,rgba(8,10,20,0) 62%),linear-gradient(0deg,rgba(8,10,20,.55) 0%,rgba(8,10,20,0) 40%);transition:opacity .8s}
+#title .card{position:absolute;left:max(5vw,20px);bottom:max(7vh,24px);width:min(560px,90vw);color:#f7f2e8;pointer-events:auto}
+#title .seal{display:inline-grid;place-items:center;width:46px;height:46px;border:2.5px solid var(--shu);color:var(--shu);font:900 26px/1 var(--serif);border-radius:6px;transform:rotate(-6deg);background:rgba(247,242,232,.92);margin-bottom:14px}
+#title h1{margin:0;font:900 clamp(64px,11vw,124px)/.95 var(--serif);letter-spacing:.06em;text-shadow:0 6px 40px rgba(0,0,0,.35)}
+#title .ro{font:500 15px/1.6 var(--serif);letter-spacing:.42em;opacity:.85;margin:10px 0 18px}
+#title p{margin:0 0 22px;font-size:16px;line-height:1.75;opacity:.92;text-wrap:balance;max-width:34em}
+.go{display:inline-flex;align-items:center;gap:12px;border:0;border-radius:999px;padding:14px 30px;background:var(--shu);color:#fff;font:700 18px/1 var(--sans);letter-spacing:.12em;box-shadow:0 10px 30px rgba(207,59,39,.38);transition:transform .2s,box-shadow .2s}
+.go:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(207,59,39,.5)}
+.go:focus-visible,.seg button:focus-visible,.tog:focus-within{outline:2px solid #fff;outline-offset:3px}
+.opts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:20px;font-size:14px}
+.seg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.seg button{border:0;background:transparent;color:#f7f2e8;padding:7px 14px;border-radius:999px;font-size:14px;min-height:34px}
+.seg button.on{background:#f7f2e8;color:var(--ink);font-weight:700}
+.tog{display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-height:34px}
+.tog input{width:18px;height:18px;accent-color:var(--shu)}
+#title .keys{margin-top:16px;font-size:13px;opacity:.72;line-height:1.9}
+#title .keys kbd{background:rgba(247,242,232,.9);color:var(--ink);font-size:12px}
+#title .clocknote{font-size:13px;opacity:.75}
+#title h1{font-size:clamp(56px,min(11vw,17vh),124px)}
+@media (max-height:700px){#title .card{bottom:20px}#title .seal{display:none}#title p{font-size:14px;margin-bottom:14px}#title .ro{margin:6px 0 10px}}
+@media (max-height:560px){#title p,#title .keys{display:none}}
+#title .tkeys,#title .portrait{display:none}
+html.touch #title .dkeys{display:none}
+html.touch #title .tkeys{display:block}
+html.touch #title .card{left:max(5vw,calc(env(safe-area-inset-left) + 20px));bottom:max(6vh,calc(env(safe-area-inset-bottom) + 24px))}
+html.touch .go{padding:18px 38px;font-size:20px}
+html.touch .seg button{min-height:44px;padding:10px 18px;font-size:15px}
+html.touch .tog{min-height:44px}
+html.touch .tog input{width:22px;height:22px}
+#title .portrait{margin-top:10px;font-size:13px;color:#ffd9e2}
+@media (orientation:portrait){html.touch #title .portrait{display:block}html.touch #title .card{width:min(620px,90vw)}}
+</style>
+<div id="title" class="hidden"><div class="card">
+  <div class="seal">春</div>
+  <h1>桜町</h1>
+  <div class="ro">SAKURA MACHI · さくらまち</div>
+  <p>一座樱花盛开的海边小镇。沿着挂满灯笼的樱花河散步，登上神社的石阶眺望五重塔与富士山，在看得见海的道口等一辆电车开过。天色会跟着你此刻的真实时间变化。</p>
+  <button class="go" id="startBtn">开始漫步 <span aria-hidden="true">→</span></button>
+  <div class="opts">
+    <span>画质</span>
+    <div class="seg" id="qseg" role="radiogroup" aria-label="画质">
+      <button data-q="low">流畅</button><button data-q="medium">标准</button><button data-q="high">高</button><button data-q="ultra">极致</button>
+    </div>
+    <label class="tog"><input type="checkbox" id="optReal" checked> 时间与现实同步</label>
+    <label class="tog"><input type="checkbox" id="optMusic" checked> 音乐</label>
+  </div>
+  <div class="clocknote" id="clockNote"></div>
+  <div class="keys tkeys">左手拇指拖动 = 走路（推到底自动奔跑）· 右手滑动 = 看四周 · 右下角按钮 = 跳 / 跑 / 互动 · 左上角 = 地图 · 拍照 · 时刻 · 暂停</div>
+  <div class="portrait">横过来拿 iPad，看得更开阔</div>
+  <div class="keys dkeys"><kbd>W A S D</kbd> 移动 · <kbd>Shift</kbd> 奔跑 · <kbd>空格</kbd> 跳 · <kbd>E</kbd> 互动 · <kbd>Tab</kbd> 地图与印章 · <kbd>T</kbd> 切换时刻 · <kbd>P</kbd> 拍照 · <kbd>H</kbd> 隐藏界面 · <kbd>M</kbd> 音乐 · <kbd>Esc</kbd> 暂停</div>
+</div></div>
+
+<style>
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none;color:#fff}
+#compass{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(380px,70vw);height:30px;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
+#cstrip{position:absolute;top:0;left:0;height:30px;white-space:nowrap}
+#cstrip span{position:absolute;top:0;transform:translateX(-50%);font:700 15px/30px var(--serif);text-shadow:0 1px 6px rgba(0,0,0,.55)}
+#cstrip span.t{font:400 11px/30px var(--sans);opacity:.6}
+#cstrip span.n{color:#ffb9a8}
+#compass::after{content:"";position:absolute;left:50%;top:0;width:2px;height:7px;background:#fff;transform:translateX(-50%);border-radius:1px}
+#clock{position:absolute;top:14px;right:18px;text-align:right;text-shadow:0 1px 8px rgba(0,0,0,.5)}
+#clock b{font:700 22px/1 var(--serif);letter-spacing:.04em}
+#clock span{display:block;font-size:12px;opacity:.82;margin-top:4px}
+#stampchip{position:absolute;top:66px;right:18px;display:flex;align-items:center;gap:8px;background:rgba(247,242,232,.9);color:var(--ink);border-radius:999px;padding:4px 12px 4px 5px;font-size:13px;font-weight:600}
+#stampchip i{width:22px;height:22px;border-radius:50%;border:2px solid var(--shu);color:var(--shu);display:grid;place-items:center;font:900 11px/1 var(--serif);font-style:normal}
+#cross{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 4px rgba(0,0,0,.6)}
+#prompt{position:absolute;left:50%;bottom:16vh;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:rgba(247,242,232,.94);color:var(--ink);padding:9px 18px 9px 10px;border-radius:10px;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+#banner{position:absolute;left:50%;top:17vh;transform:translateX(-50%);text-align:center;transition:opacity 1.2s;text-shadow:0 2px 18px rgba(0,0,0,.55)}
+#banner .jp{font:900 clamp(34px,5.5vw,58px)/1.1 var(--serif);letter-spacing:.12em}
+#banner .ln{width:120px;height:1px;margin:12px auto;background:linear-gradient(90deg,transparent,#fff,transparent)}
+#banner .cn{font:500 16px/1.4 var(--sans);letter-spacing:.3em;opacity:.92}
+#banner .st{display:inline-grid;place-items:center;margin-top:14px;width:58px;height:58px;border-radius:50%;border:3px solid #e9503b;color:#e9503b;font:900 15px/1.05 var(--serif);background:rgba(255,250,240,.9);transform:rotate(-10deg) scale(1.6);opacity:0;transition:transform .45s cubic-bezier(.2,1.6,.4,1),opacity .3s}
+#banner .st.on{transform:rotate(-10deg) scale(1);opacity:1}
+#toasts{position:absolute;left:18px;bottom:20px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.toast{background:rgba(247,242,232,.94);color:var(--ink);padding:8px 14px;border-radius:9px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.2);animation:tin .35s ease-out;max-width:min(420px,80vw)}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}}
+#hint{position:absolute;right:18px;bottom:18px;font-size:12px;opacity:.6;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+#sitnote{position:absolute;left:50%;top:9vh;transform:translateX(-50%);font-size:14px;background:rgba(10,12,24,.45);padding:6px 14px;border-radius:999px;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+#sitnote .tk,html.touch #sitnote .dk{display:none}html.touch #sitnote .tk{display:inline}
+#hearts{position:fixed;inset:0;pointer-events:none;z-index:11}
+#bubbles{position:fixed;inset:0;pointer-events:none;z-index:11;overflow:hidden}
+.bubble{position:absolute;left:0;top:0;background:rgba(255,253,248,.96);color:var(--ink);border-radius:14px;padding:7px 13px 8px;box-shadow:0 6px 20px rgba(0,0,0,.22);white-space:nowrap;transition:opacity .2s;will-change:transform}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:rgba(255,253,248,.96)}
+.bubble .jp{font:700 15px/1.35 var(--serif)}
+.bubble .cn{font:500 12px/1.3 var(--sans);color:var(--mute)}
+#hearts b{position:absolute;color:#ff7a9a;font-size:22px;animation:heart 1.4s ease-out forwards;text-shadow:0 2px 8px rgba(0,0,0,.25)}
+@keyframes heart{to{transform:translateY(-70px) scale(1.4);opacity:0}}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:40;transition:opacity .5s}
+html.touch #hint,html.touch #prompt kbd{display:none}
+html.touch #prompt{bottom:calc(env(safe-area-inset-bottom) + 132px);padding:10px 18px;font-size:16px}
+html.touch #toasts{left:calc(env(safe-area-inset-left) + 86px);bottom:auto;top:calc(env(safe-area-inset-top) + 14px)}
+html.touch #clock{right:calc(env(safe-area-inset-right) + 18px);top:calc(env(safe-area-inset-top) + 14px)}
+html.touch #stampchip{right:calc(env(safe-area-inset-right) + 18px);top:calc(env(safe-area-inset-top) + 66px)}
+html.touch #compass{top:calc(env(safe-area-inset-top) + 14px);width:min(380px,44vw)}
+html.touch #cross{opacity:.55}
+</style>
+<div id="hud" class="hidden">
+  <div id="compass"><div id="cstrip"></div></div>
+  <div id="clock"><b id="clkT">--:--</b><span id="clkS">实时</span></div>
+  <div id="stampchip"><i>印</i><span>印章 <b id="scN">0</b> / 12</span></div>
+  <div id="cross"></div>
+  <div id="prompt" class="hidden"><kbd>E</kbd><span id="promptT"></span></div>
+  <div id="banner" style="opacity:0"><div class="jp" id="bnJ"></div><div class="ln"></div><div class="cn" id="bnC"></div><div class="st" id="bnS"></div></div>
+  <div id="sitnote" class="hidden">坐在长椅上赏花 · 时间正在流逝 · <span class="dk">按 <kbd>E</kbd> 起身</span><span class="tk">点「起身」站起来</span></div>
+  <div id="toasts"></div>
+  <div id="hint">Tab 地图 · T 时刻 · P 拍照 · Esc 暂停</div>
+</div>
+<div id="hearts"></div>
+<div id="bubbles"></div>
+<div id="flash"></div>
+
+<style>
+.modal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);background:rgba(8,10,20,.42);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.paper{background:var(--washi);color:var(--ink);border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.45);position:relative;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+html.touch .close{width:48px;height:48px;font-size:28px}
+html.touch .btn2{min-height:50px;padding:12px 24px;font-size:16px}
+html.touch .row input[type=range]{height:40px}
+#photoI{-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+#book .paper{width:min(1060px,95vw);max-height:92vh;overflow:auto;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);background:linear-gradient(90deg,var(--washi) 0 49.6%,#d9cfbd 50%,var(--washi) 50.4%)}
+#book .pg{padding:26px 28px}
+#book h2{margin:0 0 4px;font:900 26px/1.2 var(--serif);letter-spacing:.08em}
+#book .sm{font-size:13px;color:var(--mute);margin-bottom:14px}
+#mapc{width:100%;aspect-ratio:1/1;border-radius:8px;background:#e6dcc8;display:block}
+.stamps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 8px}
+.stamp{text-align:center;font-size:12px;line-height:1.35}
+.stamp .c{width:min(74px,100%);aspect-ratio:1;margin:0 auto 6px;border-radius:50%;border:2px dashed #c8bba4;display:grid;place-items:center;color:#c8bba4;font:900 13px/1.1 var(--serif);padding:6px}
+.stamp.got .c{border:3px solid var(--shu);color:var(--shu);background:radial-gradient(circle,#fff6ee,#fbe7df);transform:rotate(-8deg)}
+.stamp .n{font-weight:600}.stamp .z{color:var(--mute)}
+.stats{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:14px;border-top:1px solid #ddd2bf;padding-top:14px}
+.stats b{font-family:var(--serif)}
+#album{display:flex;gap:8px;overflow-x:auto;margin-top:12px;padding-bottom:4px}
+#album img{height:64px;border-radius:5px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.2);cursor:pointer}
+.close{position:absolute;top:10px;right:12px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;font-size:24px;color:var(--mute)}
+.close:hover{background:rgba(0,0,0,.06)}
+@media(max-width:760px){#book .paper{grid-template-columns:1fr;background:var(--washi)}}
+#pause .paper{width:min(520px,94vw);padding:26px 28px;max-height:92vh;overflow:auto}
+#pause h2{margin:0 0 16px;font:900 26px/1.2 var(--serif);letter-spacing:.1em}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;align-items:center;margin:12px 0;font-size:14px}
+.row input[type=range]{width:100%;accent-color:var(--shu);height:28px}
+.row .seg{background:#e7dece}
+.row .seg button{color:var(--ink)}
+.row .seg button.on{background:var(--ink);color:var(--washi)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.btn2{border:1.5px solid var(--ink);background:transparent;color:var(--ink);border-radius:999px;padding:10px 20px;min-height:44px;font-weight:600}
+.btn2.pri{background:var(--shu);border-color:var(--shu);color:#fff}
+#omi .paper{width:min(360px,90vw);padding:30px 26px 24px;text-align:center;background:repeating-linear-gradient(0deg,#fbf7ef 0 28px,#f4ecdd 28px 29px)}
+#omi .kind{font:900 64px/1.1 var(--serif);color:var(--shu);margin:6px 0 4px;letter-spacing:.1em}
+#omi .ttl{font:700 14px/1 var(--serif);letter-spacing:.5em;color:var(--mute)}
+#omi .poem{font:500 15px/1.9 var(--serif);margin:10px 0 14px}
+#omi dl{display:grid;grid-template-columns:4em minmax(0,1fr);gap:6px 10px;text-align:left;font-size:14px;margin:0}
+#omi dt{font-weight:700;color:var(--shu)}#omi dd{margin:0}
+#ema .paper{width:min(420px,92vw);padding:26px}
+#ema textarea{width:100%;height:110px;border-radius:10px;border:1.5px solid #cbbfa9;background:#fffdf8;padding:12px;font:16px/1.6 var(--sans);resize:none}
+#photo .paper{width:min(760px,94vw);padding:16px}
+#photo img{width:100%;border-radius:8px;display:block}
+#photo .sm{font-size:13px;color:var(--mute);margin-top:8px}
+#touch{position:fixed;inset:0;z-index:12;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#joyBase{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.04) 0 55%,rgba(255,255,255,.14) 100%);border:1.5px solid rgba(255,255,255,.4);pointer-events:none;opacity:.5;transition:opacity .3s}
+#joyBase.on{opacity:1;transition:none}
+#joyK{position:absolute;left:50%;top:50%;width:46%;height:46%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(247,242,232,.92);box-shadow:0 4px 16px rgba(0,0,0,.28);transition:background .2s}
+#joyK.run{background:#f4c3d0;box-shadow:0 0 0 6px rgba(244,195,208,.35),0 4px 16px rgba(0,0,0,.28)}
+#joyHint{position:absolute;pointer-events:none;font-size:12px;color:#fff;opacity:.7;text-shadow:0 1px 6px rgba(0,0,0,.6);transform:translateX(-50%);white-space:nowrap}
+.tb{position:absolute;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(247,242,232,.86);color:var(--ink);font:700 16px/1 var(--sans);touch-action:none;box-shadow:0 6px 18px rgba(0,0,0,.24);-webkit-user-select:none;user-select:none;padding:0}
+.tb.down,.tb.on{background:#f4c3d0}
+.tb.big{width:86px;height:86px;font-size:20px}
+#tJ{right:calc(env(safe-area-inset-right) + 28px);bottom:calc(env(safe-area-inset-bottom) + 30px)}
+#tR{width:66px;height:66px;right:calc(env(safe-area-inset-right) + 132px);bottom:calc(env(safe-area-inset-bottom) + 26px)}
+#tE{right:calc(env(safe-area-inset-right) + 40px);bottom:calc(env(safe-area-inset-bottom) + 136px);background:var(--shu);color:#fff;transform:scale(.5);opacity:0;pointer-events:none;transition:transform .18s,opacity .18s}
+#tE.on{transform:none;opacity:1;pointer-events:auto}
+#tE.down{background:#e86450}
+.tcol{position:absolute;left:calc(env(safe-area-inset-left) + 14px);top:calc(env(safe-area-inset-top) + 12px);display:flex;flex-direction:column;gap:10px}
+.tcol .tb{position:static;width:56px;height:56px;font-size:14px;background:rgba(247,242,232,.8)}
+</style>
+<div id="book" class="modal hidden"><div class="paper">
+  <button class="close" data-close="book" aria-label="关闭">×</button>
+  <div class="pg">
+    <h2>桜町 散歩地図</h2>
+    <div class="sm">红点是还没盖章的地点 · 箭头是你</div>
+    <canvas id="mapc" width="720" height="720"></canvas>
+  </div>
+  <div class="pg">
+    <h2>スタンプラリー</h2>
+    <div class="sm">走到每个地点就会自动盖章，集满 12 枚吧</div>
+    <div class="stamps" id="stamps"></div>
+    <div class="stats" id="stats"></div>
+    <div id="album"></div>
+  </div>
+</div></div>
+
+<div id="pause" class="modal hidden"><div class="paper">
+  <button class="close" data-close="pause" aria-label="关闭">×</button>
+  <h2>暂停</h2>
+  <div class="row"><span>画质</span><div class="seg" id="qseg2"><button data-q="low">流畅</button><button data-q="medium">标准</button><button data-q="high">高</button><button data-q="ultra">极致</button></div></div>
+  <div class="row"><span>时间</span><div class="seg" id="tseg"><button data-t="real">现实同步</button><button data-t="free">自定义</button></div></div>
+  <div class="row" id="hourRow"><span>时刻 <b id="hourV"></b></span><input type="range" id="hourR" min="0" max="23.95" step="0.05"></div>
+  <div class="row" id="speedRow"><span>时间流速</span><div class="seg" id="sseg"><button data-s="0">静止</button><button data-s="1">现实</button><button data-s="60">×60</button><button data-s="600">×600</button></div></div>
+  <div class="row"><span>视野 <b id="fovV"></b></span><input type="range" id="fovR" min="55" max="95" step="1"></div>
+  <div class="row"><span id="sensL">鼠标灵敏度</span><input type="range" id="sensR" min="0.3" max="2.5" step="0.05"></div>
+  <div class="row"><span>音乐音量</span><input type="range" id="musR" min="0" max="1" step="0.01"></div>
+  <div class="row"><span>环境音量</span><input type="range" id="sfxR" min="0" max="1" step="0.01"></div>
+  <div class="row"><span>动态分辨率</span><label class="tog"><input type="checkbox" id="dynR" checked> 帧率不足时自动降低渲染分辨率</label></div>
+  <div class="btns"><button class="btn2 pri" id="resumeBtn">继续漫步</button><button class="btn2" id="fsBtn">全屏</button><button class="btn2" id="titleBtn">回到标题</button></div>
+</div></div>
+
+<div id="omi" class="modal hidden"><div class="paper">
+  <div class="ttl">御 神 籤</div>
+  <div class="kind" id="omiK"></div>
+  <div class="poem" id="omiP"></div>
+  <dl id="omiD"></dl>
+  <div class="btns" style="justify-content:center"><button class="btn2 pri" data-close="omi">收好签文</button></div>
+</div></div>
+
+<div id="ema" class="modal hidden"><div class="paper">
+  <button class="close" data-close="ema" aria-label="关闭">×</button>
+  <h2 style="margin:0 0 6px;font:900 24px/1.2 var(--serif)">絵馬 · 写下愿望</h2>
+  <div class="sm" style="font-size:13px;color:var(--mute);margin-bottom:10px">写好后会挂在神社的绘马架上</div>
+  <textarea id="emaT" maxlength="40" placeholder="例如：希望明年春天还能来看樱花"></textarea>
+  <div class="btns"><button class="btn2 pri" id="emaOk">挂上绘马</button><button class="btn2" data-close="ema">算了</button></div>
+</div></div>
+
+<div id="photo" class="modal hidden"><div class="paper">
+  <button class="close" data-close="photo" aria-label="关闭" style="background:rgba(247,242,232,.9)">×</button>
+  <img id="photoI" alt="游戏截图">
+  <div class="btns"><button class="btn2 pri" id="shareBtn">保存图片</button><button class="btn2" id="copyBtn">复制图片</button><button class="btn2" data-close="photo">继续</button></div>
+  <div class="sm" id="photoNote">也可以在图片上右键选择「图片另存为」。照片会留在地图册的相册里。</div>
+</div></div>
+
+<div id="touch" class="hidden">
+  <div id="joyBase"><i id="joyK"></i></div><div id="joyHint">拖动走路 · 推到底奔跑</div>
+  <div class="tcol"><button class="tb" id="tP" aria-label="暂停">暂停</button><button class="tb" id="tM" aria-label="地图与印章">地图</button><button class="tb" id="tC" aria-label="拍照">拍照</button><button class="tb" id="tT" aria-label="切换时刻">时刻</button></div>
+  <button class="tb big" id="tE">互动</button><button class="tb big" id="tJ">跳</button><button class="tb" id="tR">跑</button>
+</div>
+
+<script>
+(function () {
+  var ok = window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap');
+  if (ok) return;
+  var t = document.getElementById('ldtext'), w = document.getElementById('ldwarn');
+  if (t) t.textContent = '这个浏览器版本太旧，无法运行。';
+  if (w) { w.style.display = 'block'; w.textContent = '请把 iPad / iPhone 更新到 iPadOS 16.4（Safari 16.4）或更新版本，或者换用最新版 Chrome / Edge / Safari 打开。'; }
+})();
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
