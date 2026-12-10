@@ -24,7 +24,6 @@ final class DuelController: ObservableObject {
     @Published var popups: [Popup] = []
     @Published var banner: String?
     @Published var note: String?
-    @Published var shake = false
     @Published var selHand: Int?
     @Published var selField: FieldSel?
     @Published var mode: Mode = .none
@@ -34,6 +33,18 @@ final class DuelController: ObservableObject {
     @Published var result: Bool?
     @Published var fast = false
     @Published var graveSide: Int?
+    // battle effects
+    struct FX: Identifiable {
+        enum Kind { case slash, burst, shatter(Int), summon, setDust, heal }
+        let id = UUID(); let kind: Kind; let side: Int; let zone: Int; let back: Bool
+    }
+    @Published var fx: [FX] = []
+    @Published var shakeSeq = 0
+    var shakeAmp: CGFloat = 10
+    @Published var screenFlash: Color?
+    @Published var hitSeq: [String: Int] = [:]
+    @Published var ghost: [Int] = [4000, 4000]
+    @Published var bigNumbers: [Popup] = []
     private var cursor = 0
     private var busy = false
     private var aiSteps = 0
@@ -112,8 +123,15 @@ final class DuelController: ObservableObject {
             if ph == .battle { show(banner: "战斗阶段", for: 0.55); return 0.6 }
             return 0.06
         case .draw: set(); sfx("card"); return 0.2
-        case .summon(_, _, let up): set(); sfx(up ? "summon" : "card"); return up ? 0.6 : 0.4
-        case let .tribute(p, z): set(); flash("s\(p)-\(z)"); sfx("break"); return 0.45
+        case let .summon(p, z, up):
+            set(); sfx(up ? "summon" : "card")
+            addFX(up ? .summon : .setDust, p, z, false, life: up ? 1.0 : 0.5)
+            return up ? 0.75 : 0.4
+        case let .tribute(p, z):
+            set(); sfx("break")
+            if let c = st.side[p].spirits[z]?.card { addFX(.shatter(c), p, z, false, life: 0.8) }
+            flash("s\(p)-\(z)")
+            return 0.5
         case .setBack: set(); sfx("card"); return 0.35
         case let .activate(p, id):
             set()
@@ -125,16 +143,42 @@ final class DuelController: ObservableObject {
         case .position: set(); sfx("card"); return 0.35
         case let .attack(p, z, t):
             set(); sfx("attack")
-            withAnimation(.easeIn(duration: k(0.22))) { lunge = Lunge(side: p, zone: z, target: t) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + k(0.32)) { [weak self] in withAnimation(.easeOut(duration: 0.25)) { self?.lunge = nil } }
-            return 0.7
+            withAnimation(.easeIn(duration: k(0.2))) { lunge = Lunge(side: p, zone: z, target: t) }
+            // the moment of impact: slash, burst, a short hit-stop and a shake
+            DispatchQueue.main.asyncAfter(deadline: .now() + k(0.2)) { [weak self] in
+                guard let self = self else { return }
+                self.sfx("slash")
+                if let ti = t {
+                    self.addFX(.slash, 1 - p, ti, false, life: 0.5); self.addFX(.burst, 1 - p, ti, false, life: 0.5)
+                    self.hitSeq["s\(1 - p)-\(ti)", default: 0] += 1
+                    self.shake(9)
+                } else {
+                    self.shake(16); self.flashScreen(p == 0 ? Color.white : Color.red)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + k(0.42)) { [weak self] in withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { self?.lunge = nil } }
+            return 0.85
         case let .damage(p, n):
-            set(); sfx("hit")
+            set(); sfx(n >= 1500 ? "hitBig" : "hit")
             popup(p, "-\(n)", good: false)
-            if n >= 1000 { withAnimation(.default) { shake = true }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.shake = false } }
-            return 0.8
-        case let .heal(p, n): set(); sfx("heal"); popup(p, "+\(n)", good: true); return 0.6
-        case let .destroy(p, z, back): set(); flash("\(back ? "b" : "s")\(p)-\(z)"); sfx("break"); return 0.5
+            bigNumber(p, "-\(n)", good: false)
+            shake(min(22, 6 + CGFloat(n) / 120))
+            if p == 0 { flashScreen(Color(red: 1, green: 0.15, blue: 0.1)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + k(0.55)) { [weak self] in
+                guard let self = self else { return }
+                withAnimation(.easeOut(duration: 0.6)) { self.ghost[p] = self.view.side[p].lp }
+            }
+            return 0.95
+        case let .heal(p, n):
+            set(); sfx("heal"); popup(p, "+\(n)", good: true); bigNumber(p, "+\(n)", good: true)
+            withAnimation(.easeOut(duration: 0.5)) { ghost[p] = st.side[p].lp }
+            return 0.7
+        case let .destroy(p, z, back):
+            set(); sfx("shatter")
+            let cardID = back ? st.side[p].back[z]?.card : st.side[p].spirits[z]?.card
+            if let c = cardID { addFX(.shatter(c), p, z, back, life: 0.9) }
+            flash("\(back ? "b" : "s")\(p)-\(z)")
+            return 0.6
         case .note(let s):
             set()
             withAnimation { note = s }
@@ -155,6 +199,21 @@ final class DuelController: ObservableObject {
         let p = Popup(side: side, text: text, good: good)
         withAnimation(.spring()) { popups.append(p) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in withAnimation(.easeIn(duration: 0.3)) { self?.popups.removeAll { $0.id == p.id } } }
+    }
+    private func addFX(_ kind: FX.Kind, _ side: Int, _ zone: Int, _ back: Bool, life: Double) {
+        let f = FX(kind: kind, side: side, zone: zone, back: back)
+        fx.append(f)
+        DispatchQueue.main.asyncAfter(deadline: .now() + life) { [weak self] in self?.fx.removeAll { $0.id == f.id } }
+    }
+    private func shake(_ amp: CGFloat) { shakeAmp = amp; shakeSeq += 1 }
+    private func flashScreen(_ c: Color) {
+        withAnimation(.easeOut(duration: 0.06)) { screenFlash = c }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in withAnimation(.easeIn(duration: 0.35)) { self?.screenFlash = nil } }
+    }
+    private func bigNumber(_ side: Int, _ text: String, good: Bool) {
+        let p = Popup(side: side, text: text, good: good)
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { bigNumbers.append(p) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in withAnimation(.easeIn(duration: 0.35)) { self?.bigNumbers.removeAll { $0.id == p.id } } }
     }
     private func finish(_ won: Bool) {
         idle = false
@@ -287,8 +346,15 @@ struct DuelView: View {
                 }
                 overlays(Z, W, H)
             }
-            .offset(x: ctl.shake ? 8 : 0)
-            .animation(ctl.shake ? .default.repeatCount(3, autoreverses: true).speed(4) : .default, value: ctl.shake)
+            .keyframeAnimator(initialValue: CGFloat(0), trigger: ctl.shakeSeq) { content, v in
+                content.offset(x: v * ctl.shakeAmp, y: v * ctl.shakeAmp * 0.35)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    LinearKeyframe(1, duration: 0.035); LinearKeyframe(-0.85, duration: 0.05); LinearKeyframe(0.6, duration: 0.05)
+                    LinearKeyframe(-0.35, duration: 0.05); LinearKeyframe(0.15, duration: 0.05); LinearKeyframe(0, duration: 0.05)
+                }
+            }
+            .overlay { if let c = ctl.screenFlash { c.opacity(0.32).ignoresSafeArea().allowsHitTesting(false).blendMode(.screen) } }
         }
         .ignoresSafeArea()
         .statusBarHidden(true)
@@ -301,9 +367,9 @@ struct DuelView: View {
         return VStack(spacing: 6) {
             oppHand(Z).frame(height: Z * 0.4)
             row(side: 1, back: true, Z, gap).zIndex(attackRow == 1 ? 5 : 0)
-            row(side: 1, back: false, Z, gap).zIndex(attackRow == 1 ? 6 : 0)
+            row(side: 1, back: false, Z, gap).zIndex(attackRow == 1 ? 6 : 0).overlay { BigNumberLayer(ctl: ctl, side: 1, Z: Z) }
             centerStrip(Z).frame(height: Z * 0.2)
-            row(side: 0, back: false, Z, gap).zIndex(attackRow == 0 ? 6 : 0)
+            row(side: 0, back: false, Z, gap).zIndex(attackRow == 0 ? 6 : 0).overlay { BigNumberLayer(ctl: ctl, side: 0, Z: Z) }
             row(side: 0, back: true, Z, gap).zIndex(attackRow == 0 ? 5 : 0)
             myHand(Z, bw).frame(height: Z * 1.08)
         }
@@ -342,13 +408,18 @@ struct DuelView: View {
                 .rotationEffect(.degrees(sp.defense ? -90 : 0))
                 .saturation(side == 0 && sp.attacked && ctl.view.phase == .battle ? 0.35 : 1)
                 .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
-                .overlay { if flashing { RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.85)) } }
-                .scaleEffect(flashing ? 0.75 : (ctl.lunge?.side == side && ctl.lunge?.zone == z ? 1.12 : 1))
-                .opacity(flashing ? 0.6 : 1)
+                .scaleEffect(flashing ? 0.75 : (ctl.lunge?.side == side && ctl.lunge?.zone == z ? 1.15 : 1))
+                .opacity(flashing ? 0 : 1)
+                .keyframeAnimator(initialValue: CGFloat(0), trigger: ctl.hitSeq["s\(side)-\(z)"] ?? 0) { content, v in
+                    content.offset(x: v * Z * 0.06).rotationEffect(.degrees(Double(v) * 4))
+                } keyframes: { _ in
+                    KeyframeTrack { LinearKeyframe(1, duration: 0.04); LinearKeyframe(-0.8, duration: 0.06); LinearKeyframe(0.5, duration: 0.06); LinearKeyframe(0, duration: 0.08) }
+                }
                 .id(sp.uid)
                 .transition(.asymmetric(insertion: .scale(scale: 1.6).combined(with: .opacity), removal: .scale(scale: 0.4).combined(with: .opacity)))
             }
         }
+        .overlay { ZoneFX(ctl: ctl, side: side, zone: z, back: false, size: Z) }
         .frame(width: Z, height: Z)
         .offset(off)
         .zIndex(off == .zero ? 0 : 10)
@@ -366,13 +437,14 @@ struct DuelView: View {
                     CardBack(width: s * 0.68)
                     if side == 0 { Text(CardDB.card(b.card).icon).font(.system(size: s * 0.2)).padding(3).background(Circle().fill(.black.opacity(0.45))).padding(3) }
                 }
-                .overlay { if flashing { RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.85)) } }
                 .scaleEffect(flashing ? 0.7 : 1)
+                .opacity(flashing ? 0 : 1)
                 .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
                 .id(b.uid)
                 .transition(.scale(scale: 0.5).combined(with: .opacity))
             }
         }
+        .overlay { ZoneFX(ctl: ctl, side: side, zone: z, back: true, size: s) }
         .frame(width: Z, height: s)
         .contentShape(Rectangle())
         .onTapGesture { ctl.tapZone(side: side, zone: z, back: true) }
@@ -472,6 +544,8 @@ struct DuelView: View {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.12))
+                        Capsule().fill(Color.white.opacity(0.75))
+                            .frame(width: g.size.width * CGFloat(min(1, Double(max(ctl.ghost[side], lp)) / 4000)))
                         Capsule().fill(LinearGradient(colors: [col, col.opacity(0.6)], startPoint: .leading, endPoint: .trailing))
                             .frame(width: g.size.width * CGFloat(min(1, Double(lp) / 4000)))
                             .animation(.easeOut(duration: 0.6), value: lp)
@@ -586,13 +660,9 @@ struct DuelView: View {
                 .allowsHitTesting(false)
         }
         if let s = ctl.splash {
-            VStack(spacing: 10) {
-                CardFace(card: CardDB.card(s.card), width: min(Z * 1.6, 260))
-                    .shadow(color: (CardDB.card(s.card).kind == .trap ? Color.red : Color.cyan).opacity(0.8), radius: 30)
-                Text(s.side == 0 ? "发动！" : "\(ctl.foe.name) 发动！").font(.system(size: 24, weight: .heavy)).foregroundStyle(.white).shadow(radius: 6)
-            }
-            .transition(.scale(scale: 0.3).combined(with: .opacity))
-            .allowsHitTesting(false)
+            ActivationSplash(card: CardDB.card(s.card), who: s.side == 0 ? "你" : ctl.foe.name, width: min(Z * 1.7, 280))
+                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                .allowsHitTesting(false)
         }
         if let n = ctl.note {
             VStack { Spacer()
@@ -707,5 +777,196 @@ struct DuelMat: View {
             RadialGradient(colors: [.clear, .black.opacity(0.55)], center: .center, startRadius: 200, endRadius: 900)
         }
         .ignoresSafeArea()
+    }
+}
+
+// MARK: - battle effects
+/// Effects that play on one zone of the mat.
+struct ZoneFX: View {
+    @ObservedObject var ctl: DuelController
+    let side: Int, zone: Int, back: Bool
+    let size: CGFloat
+    var body: some View {
+        ZStack {
+            ForEach(ctl.fx.filter { $0.side == side && $0.zone == zone && $0.back == back }) { f in
+                switch f.kind {
+                case .slash: SlashFX(size: size)
+                case .burst: BurstFX(size: size)
+                case .shatter(let c): ShatterFX(card: CardDB.card(c), width: back ? size * 0.68 : size * 0.69, faceDown: back)
+                case .summon: SummonFX(size: size)
+                case .setDust: BurstFX(size: size * 0.8, color: .white.opacity(0.5), sparks: false)
+                case .heal: BurstFX(size: size, color: Color(red: 0.5, green: 1, blue: 0.6), sparks: true)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+struct SlashFX: View {
+    let size: CGFloat
+    @State private var t: CGFloat = 0
+    @State private var gone = false
+    var body: some View {
+        ZStack {
+            ForEach(0..<3, id: \.self) { i in
+                Path { p in
+                    let o = CGFloat(i - 1) * size * 0.17
+                    p.move(to: CGPoint(x: size * 0.08 + o, y: size * 0.92)); p.addLine(to: CGPoint(x: size * 0.92 + o, y: size * 0.08))
+                }
+                .trim(from: max(0, t - 0.55), to: t)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: size * (i == 1 ? 0.075 : 0.035), lineCap: .round))
+                .shadow(color: Color(red: 1, green: 0.8, blue: 0.4), radius: size * 0.06)
+            }
+        }
+        .frame(width: size, height: size)
+        .opacity(gone ? 0 : 1)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.16)) { t = 1.2 }
+            withAnimation(.easeIn(duration: 0.25).delay(0.18)) { gone = true }
+        }
+    }
+}
+struct BurstFX: View {
+    let size: CGFloat
+    var color: Color = Color(red: 1, green: 0.85, blue: 0.5)
+    var sparks = true
+    @State private var t: CGFloat = 0
+    var body: some View {
+        ZStack {
+            Circle().stroke(color, lineWidth: size * 0.05 * (1 - t) + 1).frame(width: size * (0.2 + 1.3 * t), height: size * (0.2 + 1.3 * t))
+            Circle().fill(RadialGradient(colors: [.white.opacity(0.9), color.opacity(0.5), .clear], center: .center, startRadius: 1, endRadius: size * 0.4))
+                .frame(width: size * 0.8, height: size * 0.8).scaleEffect(0.5 + t).opacity(Double(1 - t))
+            if sparks {
+                ForEach(0..<10, id: \.self) { i in
+                    Capsule().fill(color).frame(width: size * 0.02, height: size * 0.14)
+                        .offset(y: -size * (0.15 + 0.55 * t))
+                        .rotationEffect(.degrees(Double(i) * 36 + 12))
+                        .opacity(Double(1 - t))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .onAppear { withAnimation(.easeOut(duration: 0.45)) { t = 1 } }
+    }
+}
+/// The card breaks into wedges and a gust of petals.
+struct ShatterFX: View {
+    let card: Card
+    let width: CGFloat
+    var faceDown = false
+    @State private var t: CGFloat = 0
+    var body: some View {
+        let h = width / 0.7
+        ZStack {
+            ForEach(0..<8, id: \.self) { i in
+                let a = (Double(i) + 0.5) / 8 * 2 * .pi
+                let dir = CGSize(width: CGFloat(cos(a)), height: CGFloat(sin(a)))
+                Group {
+                    if faceDown { CardBack(width: width) } else { CardFace(card: card, width: width, compact: true) }
+                }
+                .clipShape(Wedge(index: i))
+                .offset(x: dir.width * width * 0.9 * t, y: dir.height * h * 0.6 * t + h * 0.4 * t * t)
+                .rotationEffect(.degrees((i % 2 == 0 ? 1 : -1) * 70 * Double(t)))
+                .opacity(Double(1 - t * t))
+            }
+            ForEach(0..<14, id: \.self) { i in
+                let a = Double(i) * 2.4
+                SakuraCrest().fill(Color(red: 1, green: 0.7, blue: 0.8))
+                    .frame(width: width * 0.12, height: width * 0.12)
+                    .rotationEffect(.degrees(Double(t) * 300 + Double(i) * 40))
+                    .offset(x: CGFloat(cos(a)) * width * (0.2 + 1.1 * t), y: CGFloat(sin(a)) * h * (0.15 + 0.6 * t) - h * 0.2 * t)
+                    .opacity(Double(1 - t))
+            }
+        }
+        .frame(width: width, height: h)
+        .onAppear { withAnimation(.easeOut(duration: 0.75)) { t = 1 } }
+    }
+}
+struct Wedge: Shape {
+    let index: Int
+    func path(in r: CGRect) -> Path {
+        let pts = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.midY),
+                   CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.midY)]
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX, y: r.midY)); p.addLine(to: pts[index % 8]); p.addLine(to: pts[(index + 1) % 8]); p.closeSubpath()
+        return p
+    }
+}
+/// A summoning circle on the mat and a pillar of light.
+struct SummonFX: View {
+    let size: CGFloat
+    @State private var t: CGFloat = 0
+    @State private var out = false
+    var body: some View {
+        ZStack {
+            ZStack {
+                Circle().stroke(goldGrad, lineWidth: size * 0.025)
+                Circle().stroke(goldA.opacity(0.7), lineWidth: size * 0.012).padding(size * 0.1)
+                ForEach(0..<12, id: \.self) { i in
+                    Rectangle().fill(goldA).frame(width: size * 0.012, height: size * 0.06).offset(y: -size * 0.44).rotationEffect(.degrees(Double(i) * 30))
+                }
+                SakuraCrest().stroke(goldA, lineWidth: size * 0.012).frame(width: size * 0.55, height: size * 0.55)
+            }
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(Double(t) * 140))
+            .scaleEffect(0.3 + 0.9 * t)
+            .opacity(out ? 0 : Double(min(1, t * 2)))
+            LinearGradient(colors: [.clear, goldA.opacity(0.85), .white.opacity(0.9), goldA.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(width: size * 0.5, height: size * 1.8)
+                .scaleEffect(x: out ? 0.05 : 1, y: 1)
+                .opacity(out ? 0 : Double(t))
+                .blendMode(.plusLighter)
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.4)) { t = 1 }
+            withAnimation(.easeIn(duration: 0.45).delay(0.45)) { out = true }
+        }
+    }
+}
+/// Big damage and heal numbers over each side of the mat.
+struct BigNumberLayer: View {
+    @ObservedObject var ctl: DuelController
+    let side: Int
+    let Z: CGFloat
+    var body: some View {
+        ZStack {
+            ForEach(ctl.bigNumbers.filter { $0.side == side }) { p in
+                Text(p.text)
+                    .font(.system(size: Z * 0.5, weight: .black, design: .serif))
+                    .foregroundStyle(p.good ? LinearGradient(colors: [Color(red: 0.75, green: 1, blue: 0.8), Color(red: 0.3, green: 0.85, blue: 0.45)], startPoint: .top, endPoint: .bottom)
+                                            : LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.6), Color(red: 1, green: 0.25, blue: 0.15)], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black, radius: 0, x: 2, y: 2).shadow(color: .black.opacity(0.7), radius: 8)
+                    .transition(.asymmetric(insertion: .scale(scale: 2.2).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+/// A card being played: it rises over rotating rays and a seal slams onto it.
+struct ActivationSplash: View {
+    let card: Card
+    let who: String
+    let width: CGFloat
+    @State private var spin = false
+    @State private var stamp = false
+    var body: some View {
+        ZStack {
+            AngularGradient(colors: Array(repeating: [Color.white.opacity(0.0), (card.kind == .trap ? Color(red: 1, green: 0.4, blue: 0.5) : Color(red: 0.5, green: 1, blue: 0.85)).opacity(0.35)], count: 8).flatMap { $0 }, center: .center)
+                .frame(width: width * 3, height: width * 3)
+                .mask(RadialGradient(colors: [.white, .clear], center: .center, startRadius: width * 0.2, endRadius: width * 1.4))
+                .rotationEffect(.degrees(spin ? 40 : 0))
+            VStack(spacing: 10) {
+                CardFace(card: card, width: width)
+                    .shadow(color: (card.kind == .trap ? Color.red : Color.cyan).opacity(0.85), radius: 30)
+                Text("\(who) 发动！").font(.system(size: 24, weight: .heavy, design: .serif)).foregroundStyle(.white).shadow(color: .black, radius: 6)
+            }
+            Hanko(text: "発動", size: width * 0.42, color: card.kind == .trap ? Color(red: 0.6, green: 0.1, blue: 0.35) : vermilion)
+                .scaleEffect(stamp ? 1 : 2.4).opacity(stamp ? 1 : 0)
+                .offset(x: width * 0.32, y: width * 0.3)
+        }
+        .onAppear {
+            withAnimation(.linear(duration: 1.4)) { spin = true }
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.55).delay(0.25)) { stamp = true }
+        }
     }
 }

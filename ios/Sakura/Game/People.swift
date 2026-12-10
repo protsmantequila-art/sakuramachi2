@@ -84,6 +84,8 @@ final class Person {
     var face = SIMD4<Float>(0, 0, 0, 0)   // eye style, mouth, extra, random seed
     var height: Float = 1.95
     var mouthT: Float = 0          // the mouth moves while this runs
+    var room: String?              // works or sits in one of the rooms you can walk into
+    var extra = false              // added by the game (not from the bake): dressed like its body type
     init(_ d: [String: Any], kindIndex: Int, routes: [String: Route], rng: inout Rng) {
         func f(_ k: String, _ def: Float = 0) -> Float { (d[k] as? NSNumber)?.floatValue ?? def }
         kind = d["kind"] as? String ?? "man"; self.kindIndex = kindIndex
@@ -190,6 +192,16 @@ final class People {
         list.append(p); byKind[k].append(p)
         return p
     }
+    /// Someone who works or sits in a room.
+    @discardableResult func addExtra(kind: String, x: Float, y: Float, z: Float, yaw: Float, mode: Float, clerk: Bool, lines: [(String, String)]) -> Person {
+        let d: [String: Any] = ["kind": kind, "x": x, "y": y, "z": z, "yaw": yaw, "hours": [0, 24], "mode": mode, "scale": 1.0, "clerk": clerk,
+                                "lines": lines.map { [$0.0, $0.1] }, "cols": [0, 0, 0, 0, 0, 0]]
+        let k = People.kinds.firstIndex(of: kind) ?? 0
+        let p = Person(d, kindIndex: k, routes: [:], rng: &rng)
+        p.extra = true
+        list.append(p); byKind[k].append(p)
+        return p
+    }
     static func inHours(_ h: (Float, Float), _ t: Float) -> Bool { h.0 <= h.1 ? (t >= h.0 && t < h.1) : (t >= h.0 || t < h.1) }
 
     func update(dt: Float, hour: Float, time t: Float, player: SIMD3<Float>, playing: Bool, trainDwell: Bool) {
@@ -275,7 +287,7 @@ final class People {
             // a little variety in the townspeople's expressions
             if p.storyID == nil && r.chance(0.35) { p.face.y = r.pick([0, 5, 6, 4]) }
             p.height = A.height * p.scale + 0.22
-            if p.storyID != nil && A.cols.count >= 6 { p.cols = A.cols.prefix(6).map { Float($0) } }
+            if (p.storyID != nil || p.extra) && A.cols.count >= 6 { p.cols = A.cols.prefix(6).map { Float($0) } }
             byArch[a].append(p)
         }
     }

@@ -20,9 +20,9 @@ function skeleton(b) {
   const kid = b === 'kid';
   const s = {
     ...T, kid,
-    headC: [0, H - hr[1] * 1.02, 0.0],
-    neckY: H - hr[1] * 2 + 0.03,
-    shY: H - hr[1] * 2 - (kid ? 0.035 : 0.055),
+    headC: [0, H - hr[1] * 1.04, 0.0],
+    neckY: H - hr[1] * 1.85 + 0.03,
+    shY: H - hr[1] * 1.85 - (kid ? 0.045 : 0.07),
     hipY: kid ? 0.6 : H * 0.53,
     waistY: kid ? 0.7 : H * 0.62,
     chestY: kid ? 0.82 : H * 0.72,
@@ -35,26 +35,41 @@ function skeleton(b) {
 
 // ------------------------------------------------------------------ the parts
 function head(g, s, opts) {
-  const c = s.headC, r = s.head;
-  const FW = r[0] * 2.04;   // width of the face texture square
-  g.ellipsoid(c, r, {
-    nu: 28, nv: 20, slot: SLOT.skin, face: 1,
+  const c = s.headC, r = s.head, rDown = r[1] * 0.84;
+  const FW = 0.2 * (r[0] / 0.1);   // width of the face texture square
+  const bangs = (opts.hair && opts.hair.style !== 'bald' && (opts.hair.bangs ?? 9) > 0) ? (opts.hair.hairline ?? 0.42) : null;
+  g.ellipsoid(c, [1, 1, 1], {
+    nu: 44, nv: 32, slot: SLOT.skin, face: 1,
     deform: (p, nx, ny, nz) => {
-      let [x, y, z] = p;
-      // anime face: narrow pointed jaw, flat front, round back of the head
-      const low = smooth(0.05, -1, ny);
-      x *= 1 - 0.36 * Math.pow(low, 1.1) * (nz > -0.2 ? 1 : 0.55);
-      if (nz > 0) { z *= 1 - 0.06 * smooth(0.3, 1, nz); z += 0.012 * low * nz; }
-      else z *= 1.05;
-      if (ny < -0.6) y *= 0.96;
+      let x = nx * r[0], y = ny * (ny > 0 ? r[1] : rDown), z = nz * r[2];
+      if (nz < 0) z *= 1.06;                                   // round back of the head
+      const low = smooth(0.0, -1, ny);
+      x *= 1 - 0.4 * Math.pow(low, 1.25) * (nz > -0.2 ? 1 : 0.6);   // the jaw narrows into a soft V
+      if (nz > 0.15 && ny < 0.2 && ny > -0.75) x *= 1 + 0.03 * Math.sin((ny + 0.75) / 0.95 * Math.PI) * smooth(0.15, 0.6, nz);   // cheeks
+      if (nz > 0) {
+        z *= 1 - 0.075 * smooth(0.45, 1, nz);                   // a flatter face
+        z += 0.008 * low * smooth(0.3, 0.9, nz);                // chin
+        const ridge = Math.exp(-(x * x) / (0.0062 * 0.0062)) * smooth(0.012, -0.03, y) * (1 - smooth(-0.033, -0.044, y));
+        z += 0.0058 * ridge * smooth(0.55, 0.9, nz);            // a small nose
+      }
       return [x, y, z];
     },
     uv: p => [0.5 + (p[0] - c[0]) / FW, 0.5 - (p[1] - c[1]) / FW],
+    // soft shadow of the bangs on the forehead, a little under the jaw
+    occ: (p, n) => {
+      const y = p[1] - c[1];
+      let o = 1;
+      if (bangs !== null && n[2] > 0) o *= 1 - 0.26 * smooth(0.028, 0.05, y);
+      o *= 1 - 0.25 * smooth(-0.07, -0.095, y) * (n[1] < 0 ? 1 : 0.4);
+      return o;
+    },
   });
   // ears
-  for (const sx of [1, -1]) g.ellipsoid([sx * r[0] * 0.93, c[1] - 0.004, c[2] - 0.006], [0.014, 0.026, 0.017], { nu: 10, nv: 8, slot: SLOT.skin });
-  // neck
-  g.tube(t => [0, mix(s.shY - 0.02, c[1] - r[1] * 0.55, t), mix(-0.008, -0.004, t)], () => [s.kid ? 0.03 : 0.036, s.kid ? 0.03 : 0.035], 4, { nu: 12, slot: SLOT.skin, caps: false });
+  for (const sx of [1, -1]) g.ellipsoid([sx * r[0] * 0.95, c[1] - 0.012, c[2] - 0.008], [0.013, 0.025, 0.016], { nu: 10, nv: 8, slot: SLOT.skin, occ: 0.82 });
+  // neck, in the shadow of the chin
+  const top = c[1] - rDown * 0.55, bot = s.shY - 0.01;
+  g.tube(t => [0, mix(bot, top, t), mix(-0.01, -0.006, t)], () => [s.kid ? 0.031 : 0.036, s.kid ? 0.03 : 0.034], 5, { nu: 14, slot: SLOT.skin, caps: false,
+    occ: p => mix(0.88, 0.58, smooth(bot, top, p[1])) });
   return { c, r, FW };
 }
 
@@ -64,18 +79,30 @@ function torso(g, s, o) {
   const top = o.topSlot ?? SLOT.top;
   const belly = s.belly || 0;
   const lean = s.lean || 0;
+  const shoulderTop = s.shY + (s.kid ? 0.03 : 0.045);
   g.loft(v => {
-    const y = mix(s.waistY - 0.06, s.shY + 0.035, v);
-    const k = (y - s.waistY) / (s.shY - s.waistY);
-    let rx = mix(s.waist, s.chest, smooth(0, 0.7, k));
-    rx = mix(rx, s.sh * 0.95, smooth(0.65, 1, k));
-    let rz = mix(s.waist * 0.72, s.chest * 0.66, smooth(0, 0.7, k));
-    rz = mix(rz, s.chest * 0.5, smooth(0.8, 1.05, k));
-    if (k > 0.9) { const e = smooth(0.9, 1.12, k); rx = mix(rx, 0.055, Math.pow(e, 0.8)); rz = mix(rz, 0.048, e); }
-    return { c: [0, y, lean * k], rx, rz, front: (fem ? s.bust * smooth(0.35, 0.65, k) * (1 - smooth(0.75, 0.95, k)) : 0) + belly * (1 - smooth(0.0, 0.55, k)) };
-  }, 12, { nu: 24, slot: top });
+    // waist → chest → the shoulder line, then a rounded slope up to the neck
+    const yA = s.waistY - 0.06, yB = s.shY - 0.02;
+    let y, rx, rz, k;
+    if (v < 0.72) {
+      y = mix(yA, yB, v / 0.72);
+      k = (y - s.waistY) / (s.shY - s.waistY);
+      rx = mix(s.waist, s.chest, smooth(0, 0.7, k)); rx = mix(rx, s.sh * 0.93, smooth(0.6, 1, k));
+      rz = mix(s.waist * 0.72, s.chest * 0.66, smooth(0, 0.7, k)); rz = mix(rz, s.chest * 0.56, smooth(0.75, 1.0, k));
+    } else {
+      const e = (v - 0.72) / 0.28, a = e * Math.PI / 2;
+      y = mix(yB, shoulderTop, Math.sin(a));
+      k = 1 + e * 0.1;
+      const neck = s.kid ? 0.024 : 0.028;   // closes under the neck tube
+      // a gentle trapezius slope rather than a round dome
+      const c = Math.pow(Math.cos(a), 1.7);
+      rx = neck + (s.sh * 0.93 - neck) * c;
+      rz = neck * 0.9 + (s.chest * 0.56 - neck * 0.9) * Math.pow(Math.cos(a), 1.3);
+    }
+    return { c: [0, y, lean * Math.min(1, k)], rx, rz, front: (fem ? s.bust * smooth(0.35, 0.65, k) * (1 - smooth(0.75, 0.95, k)) : 0) + belly * (1 - smooth(0.0, 0.55, k)) };
+  }, 18, { nu: 28, slot: top });
   // shoulder caps
-  for (const sx of [1, -1]) g.ellipsoid([sx * (s.sh - 0.035), s.shY - 0.03, lean], [0.04 * (s.kid ? 0.75 : 1), 0.03, 0.04], { nu: 12, nv: 8, slot: o.shoulderSlot ?? top });
+  for (const sx of [1, -1]) g.ellipsoid([sx * (s.sh - 0.03), s.shY - 0.022, lean], [s.armR * 1.13, s.armR * 1.02, s.armR * 1.1], { nu: 14, nv: 10, slot: o.shoulderSlot ?? top });
   // hips
   if (!o.noHips) g.loft(v => {
     const y = mix(s.hipY - 0.05, s.waistY + 0.02, v);
@@ -110,12 +137,12 @@ function leg(g, s, o) {
 /// one arm (+x side). sleeve: 'long' | 'short' | 'none' | 'wide' (kimono) | 'happi'
 function arm(g, s, o) {
   const sx = s.sh - 0.012, pv = [sx, s.shY, (s.lean || 0)];
-  const sh = [sx, s.shY - 0.005, (s.lean || 0)], el = [sx + 0.045, s.shY - (s.kid ? 0.19 : 0.26), (s.lean || 0) - 0.012], wr = [sx + 0.065, s.shY - (s.kid ? 0.36 : 0.49), (s.lean || 0) + 0.028];
+  const sh = [sx - 0.012, s.shY - 0.02, (s.lean || 0)], el = [sx + 0.045, s.shY - (s.kid ? 0.19 : 0.26), (s.lean || 0) - 0.012], wr = [sx + 0.065, s.shY - (s.kid ? 0.36 : 0.49), (s.lean || 0) + 0.028];
   const R = s.armR, sl = o.sleeve || 'long';
   const topS = o.slot ?? SLOT.top;
   const upperSlot = sl === 'none' ? SLOT.skin : topS;
   const lowerSlot = sl === 'long' || sl === 'wide' || sl === 'happi' ? topS : SLOT.skin;
-  g.tube(t => V3.lerp(sh, el, t), t => { const r = mix(R * 1.08, R * 0.86, t); return [r, r]; }, 5, { nu: 12, slot: upperSlot, part: 3, pv, caps: false });
+  g.tube(t => V3.lerp(sh, el, t), t => { const r = mix(R * 1.08, R * 0.86, t); return [r, r]; }, 5, { nu: 12, slot: upperSlot, part: 3, pv, caps: true });
   g.ellipsoid(el, [R * 0.86, R * 0.86, R * 0.86], { nu: 10, nv: 6, slot: lowerSlot === SLOT.skin && sl !== 'short' ? SLOT.skin : (sl === 'short' ? SLOT.skin : lowerSlot), part: 3, pv });
   g.tube(t => V3.lerp(el, wr, t), t => { const r = mix(R * 0.84, R * 0.62, t); return [r, r * 0.92]; }, 5, { nu: 12, slot: lowerSlot, part: 3, pv, caps: false });
   if (sl === 'short') {   // sleeve end
@@ -157,7 +184,7 @@ function skirt(g, s, o) {
     return { c: [0, y, 0.005], rx, rz, wave: pleats * smooth(0.05, 0.4, v), waves: o.waves || 18, front: s.belly ? s.belly * 0.3 * (1 - v) : 0 };
   };
   g.loft(ring, 8, { nu: 48, slot: o.slot ?? SLOT.bottom });
-  g.loft(v => { const r = ring(1 - v * 0.15); return { ...r, rx: r.rx - 0.004, rz: r.rz - 0.004 }; }, 1, { nu: 48, slot: o.inner ?? o.slot ?? SLOT.bottom, flip: true });
+  g.loft(v => { const r = ring(1 - v * 0.15); return { ...r, rx: r.rx - 0.004, rz: r.rz - 0.004 }; }, 1, { nu: 48, slot: o.inner ?? o.slot ?? SLOT.bottom, flip: true, occ: 0.45 });
   if (o.hemLine !== undefined) g.loft(v => { const r = ring(0.93 + v * 0.07); return { ...r, rx: r.rx + 0.0015, rz: r.rz + 0.0015 }; }, 1, { nu: 48, slot: o.hemLine });
 }
 
@@ -171,7 +198,8 @@ function sailor(g, s) {
     // band over the shoulder to the V, with a white line along it
     const pts = [[sx * 0.115, y + 0.005, bz + 0.01], [sx * 0.13, y + 0.01, 0.03], [sx * 0.085, s.shY - 0.03, fz], [sx * 0.012, s.chestY + 0.005, fz + 0.012]];
     g.lock(pts, 0.05, 0.007, { slot: SLOT.acc, taper: 0.35, centre: [0, s.chestY + 0.02, -0.02], nv: 12 });
-    g.lock(pts.map(p => [p[0] * 1.02, p[1] + 0.006, p[2] * 1.02 + (p[2] > 0 ? 0.004 : -0.004)]), 0.006, 0.003, { slot: SLOT.white, taper: 0.1, centre: [0, s.chestY + 0.02, -0.02], nv: 12, noOutline: true });
+    const st = [pts[1], pts[2], pts[3]].map(p => [p[0] * 1.03, p[1] + 0.004, p[2] + 0.005]);
+    g.lock(st, 0.006, 0.003, { slot: SLOT.white, taper: 0.1, centre: [0, s.chestY + 0.02, -0.02], nv: 12, noOutline: true });
   }
   // the red scarf
   const k = [0, s.chestY + 0.0, fz + 0.022];
@@ -274,8 +302,8 @@ function cap(g, s, o) {
 /// point on (just outside) the head at angle `a` around y (0 = front) and elevation `e` (0 = eye level)
 function onHead(s, a, e, out = 1.06) {
   const c = s.headC, r = s.head;
-  const front = Math.cos(a) > 0 ? 0.97 : 1.05;
-  return [c[0] + Math.sin(a) * Math.cos(e) * r[0] * out, c[1] + Math.sin(e) * r[1] * out, c[2] + Math.cos(a) * Math.cos(e) * r[2] * out * front];
+  const front = Math.cos(a) > 0 ? 0.97 : 1.05, ry = e > 0 ? r[1] : r[1] * 0.84;
+  return [c[0] + Math.sin(a) * Math.cos(e) * r[0] * out, c[1] + Math.sin(e) * ry * out, c[2] + Math.cos(a) * Math.cos(e) * r[2] * out * front];
 }
 function hair(g, s, h) {
   const c = s.headC, r = s.head, slot = SLOT.hair;
@@ -283,32 +311,32 @@ function hair(g, s, h) {
   const style = h.style;
   if (style === 'bald') {
     // a horseshoe of short hair around the sides and the back
-    g.ellipsoid(add(c, [0, 0.0, -0.004]), [r[0] * 1.06, r[1] * 1.05, r[2] * 1.07], {
-      nu: 28, nv: 18, slot,
+    g.ellipsoid(add(c, [0, 0.0, -0.004]), [r[0] * 1.035, r[1] * 1.03, r[2] * 1.045], {
+      nu: 28, nv: 18, slot, noOutline: true,
       cull: m => { const d = sub(m, c); const nz = d[2] / r[2], ny = d[1] / r[1]; return ny > 0.42 || ny < -0.5 || (nz > -0.15 && ny > 0.05) || nz > 0.3; },
     });
     for (let i = 0; i < 12; i++) {
       const a = mix(1.35, TAU - 1.35, i / 11);
-      g.lock([onHead(s, a, 0.38, 1.05), onHead(s, a, 0.1, 1.11), onHead(s, a + 0.08, -0.32, 1.06)], 0.05, 0.014, { slot, centre, taper: 1.3, bulge: 0.2 });
+      g.lock([onHead(s, a, 0.36, 1.03), onHead(s, a, 0.08, 1.07), onHead(s, a + 0.06, -0.3, 1.04)], 0.042, 0.012, { slot, centre, taper: 1.2, bulge: 0.15 });
     }
     return;
   }
   // scalp cap, open over the face
   const hairline = h.hairline ?? 0.42;
   g.ellipsoid(add(c, [0, 0.01, -0.006]), [r[0] * 1.075, r[1] * 1.07, r[2] * 1.085], {
-    nu: 28, nv: 18, slot,
+    nu: 28, nv: 18, slot, noOutline: true,
     deform: (p, nx, ny, nz) => [p[0], p[1] + (ny > 0.7 ? 0.004 : 0), p[2]],
     cull: m => { const d = sub(m, c); const nz = d[2] / r[2], ny = d[1] / r[1]; return (nz > 0.25 && ny < hairline) || (ny < (h.nape ?? -0.45) && nz > -0.75) || ny < -0.8; },
   });
   // bangs
-  const nb = h.bangs ?? 9;
+  const nb = Math.min(h.bangs ?? 8, h.blunt ? 13 : 8);
   if (nb > 0) for (let i = 0; i < nb; i++) {
     const t = nb === 1 ? 0.5 : i / (nb - 1);
     const a = mix(-(h.bangWidth ?? 1.2), h.bangWidth ?? 1.2, t);
     const jag = (h.blunt ? 0 : ((i * 7) % 3 - 1) * 0.07) + (h.part ? Math.max(0, 0.18 - Math.abs(t - h.part)) * -1.2 : 0);
     const tipE = (h.bangLen ?? 0.16) + jag + Math.abs(t - 0.5) * (h.blunt ? 0 : -0.1);
     const root = onHead(s, a * 0.55, 0.95, 1.06), mid = onHead(s, a * 0.85, 0.62, 1.16 + (h.volume ?? 0)), tip = onHead(s, a * 0.95 + (h.sweep ?? 0), tipE, 1.08);
-    g.lock([root, mid, tip], (h.bangW ?? 0.034) * (1 - Math.abs(t - 0.5) * 0.4), 0.014, { slot, centre, taper: h.blunt ? 0.35 : 1.25, bulge: 0.25 });
+    g.lock([root, mid, tip], (h.bangW ?? 0.042) * (1 - Math.abs(t - 0.5) * 0.35), 0.019, { slot, centre, taper: h.blunt ? 0.35 : 1.2, bulge: 0.3, nu: 10 });
   }
   // side locks framing the face
   const sideLen = h.side ?? 0;

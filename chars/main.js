@@ -14,9 +14,9 @@ faceTex.flipY = false; faceTex.colorSpace = THREE.SRGBColorSpace; faceTex.anisot
 faceTex.generateMipmaps = true; faceTex.minFilter = THREE.LinearMipmapLinearFilter;
 
 const VS = `
-attribute vec2 aSP; attribute float aF;
+attribute vec2 aSP; attribute float aF; attribute float aO;
 uniform float uOutline;
-varying vec3 vN; varying vec3 vW; varying vec2 vUV; varying float vSlot; varying float vFace; varying vec3 vLN;
+varying vec3 vN; varying vec3 vW; varying vec2 vUV; varying float vSlot; varying float vFace; varying vec3 vLN; varying float vO;
 void main() {
   vec3 p = position;
   if (uOutline > 0.0 && aF > 1.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
@@ -26,12 +26,12 @@ void main() {
     p += normal * uOutline * clamp(d * 0.55, 0.6, 6.0);
   }
   vec4 w = modelMatrix * vec4(p, 1.0);
-  vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vLN = normal; vUV = uv; vSlot = aSP.x; vFace = aF;
+  vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vLN = normal; vUV = uv; vSlot = aSP.x; vFace = aF; vO = aO;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FS = `
 uniform vec3 uCol[15]; uniform sampler2D uFace; uniform vec4 uSel; uniform float uOutline; uniform vec3 uL; uniform vec3 uKey; uniform vec3 uAmb;
-varying vec3 vN; varying vec3 vW; varying vec2 vUV; varying float vSlot; varying float vFace; varying vec3 vLN;
+varying vec3 vN; varying vec3 vW; varying vec2 vUV; varying float vSlot; varying float vFace; varying vec3 vLN; varying float vO;
 vec4 cellTex(float col, float row, vec2 uv) { return texture2D(uFace, vec2((col + uv.x) / 8.0, (row + uv.y) / 4.0)); }
 void main() {
   int si = int(floor(vSlot + 0.5));
@@ -49,10 +49,11 @@ void main() {
   }
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW), L = normalize(uL);
   float nl = dot(N, L);
-  float lit = smoothstep(0.0, 0.07, nl);
-  lit = mix(lit, max(lit, 0.82), vFace > 0.5 && vFace < 1.5 ? 1.0 : 0.0);
-  vec3 shade = alb * vec3(0.6, 0.58, 0.72);
-  vec3 c = mix(shade * uAmb, alb * uKey, lit);
+  float lit = smoothstep(0.0, 0.08, nl);
+  float faceLit = 0.62 + 0.38 * smoothstep(-0.45, 0.55, nl);
+  lit = mix(lit, faceLit, vFace > 0.5 && vFace < 1.5 ? 1.0 : 0.0);
+  vec3 shade = alb * vec3(0.62, 0.58, 0.72);
+  vec3 c = mix(shade * uAmb, alb * uKey, lit) * mix(0.62, 1.0, vO);
   if (si == 1) { float b = dot(N, normalize(V + vec3(0.0, 1.4, 0.0))); c += uKey * alb * 0.55 * smoothstep(0.8, 0.86, b) * (1.0 - smoothstep(0.9, 0.97, b)); }
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * smoothstep(-0.3, 0.3, nl + 0.2);
   c += uKey * rim * 0.22;
@@ -67,6 +68,7 @@ function geometryOf(g) {
   geo.setAttribute('aSP', new THREE.Float32BufferAttribute(g.S, 2));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.U, 2));
   geo.setAttribute('aF', new THREE.Float32BufferAttribute(g.F, 1));
+  geo.setAttribute('aO', new THREE.Float32BufferAttribute(g.O, 1));
   geo.setIndex(g.I);
   geo.computeBoundingSphere();
   return geo;
@@ -142,7 +144,8 @@ window.__export = () => {
     arch.push({
       id: a.id, kind: a.kind, face: a.face, cols: a.cols, height: +top.toFixed(3), head: s.headC.map(v => +v.toFixed(4)),
       vc: g.count, ic: g.I.length,
-      pos: put(g.P, Float32Array), nrm: put(g.N, Float32Array), sp: put(g.S, Float32Array), pv: put(g.V, Float32Array), uv: put(g.U, Float32Array), f: put(g.F, Float32Array), idx: put(g.I, Uint32Array),
+      pos: put(g.P, Float32Array), nrm: put(g.N, Float32Array), sp: put(g.S, Float32Array), pv: put(g.V, Float32Array), uv: put(g.U, Float32Array),
+      f: put(g.F.flatMap((f, i) => [f, g.O[i]]), Float32Array), idx: put(g.I, Uint32Array),
     });
   }
   const bin = new Uint8Array(off); let o = 0;
@@ -156,3 +159,10 @@ window.__export = () => {
   for (const id of STORY_IDS) files[`portraits/${id}.png`] = window.__portrait(id).split(',')[1];
   return { files };
 };
+
+// a face seen from the player's eyes at conversation distance (72° field of view, 1.62 m eye height)
+window.__closeup = (id, dist = 1.6, yaw = 0, fov = 40) => shoot(900, 900, (scene, cam) => {
+  const a = ARCH.find(x => x.id === id), f = figure(a), c = built[id].s.headC;
+  f.rotation.y = yaw; scene.add(f);
+  cam.fov = fov; cam.position.set(0, 1.62, dist); cam.lookAt(0, c[1] - 0.05, 0); cam.updateProjectionMatrix();
+});

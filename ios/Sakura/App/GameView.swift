@@ -52,24 +52,7 @@ struct GameOverlay: View {
                 } else {
                     TouchLayer(game: game, size: geo.size)
                     MarkerLayer(model: hud.markerModel)
-                    // speech bubbles (screen coordinates of the Metal view, which ignores the safe area)
-                    ZStack {
-                        ForEach(hud.bubbles) { b in
-                            VStack(spacing: 2) {
-                                Text(b.jp).font(.system(size: 17, weight: .semibold))
-                                Text(b.cn).font(.system(size: 13)).opacity(0.75)
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.92)))
-                            .foregroundStyle(Color(red: 0.2, green: 0.15, blue: 0.18))
-                            .fixedSize()
-                            .position(x: b.pos.x, y: b.pos.y - 24)
-                            .opacity(b.on ? min(1, Double(b.t) * 2.5) : 0)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                    BubbleLayer(model: hud.bubbleModel)
                     topBar
                     toastList
                     if hud.bannerOn { banner.transition(.opacity) }
@@ -88,17 +71,14 @@ struct GameOverlay: View {
                     }
                 }
                 Color.white.opacity(flash).allowsHitTesting(false).ignoresSafeArea()
-                if renderer.settings.showStats { stats }
+                if renderer.settings.showStats { StatsView(stats: hud.stats, rt: renderer.rt != nil) }
             }
             .sheet(isPresented: $showSettings) { SettingsView(renderer: renderer, game: game) }
             .fullScreenCover(isPresented: $hud.book, onDismiss: { game.story.closeBook() }) { BookView(story: game.story) { hud.book = false } }
             .animation(.easeInOut(duration: 0.25), value: hud.dialogue?.id)
         }
     }
-    private var stats: some View {
-        VStack { HStack { Text("\(hud.fps) fps · GPU \(String(format: "%.1f", hud.gpuMS)) ms · \(renderer.rt != nil ? "RT" : "SM")").font(.caption.monospacedDigit()).padding(6).background(.black.opacity(0.5)).foregroundStyle(.white); Spacer() }; Spacer() }
-            .padding(.top, 50).padding(.leading, 12).allowsHitTesting(false)
-    }
+
     private var topBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
@@ -223,7 +203,7 @@ struct TouchLayer: View {
                 .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                     if stickOrigin == nil { stickOrigin = v.startLocation }
                     let o = stickOrigin!, d = CGPoint(x: v.location.x - o.x, y: v.location.y - o.y), l = max(1, hypot(d.x, d.y))
-                    let k = min(1, l / radius)
+                    let k = min(1, max(0, l - 6) / (radius - 6))
                     stickPos = CGPoint(x: d.x / l * k * radius, y: d.y / l * k * radius)
                     game.stick = SIMD2(Float(d.x / l * k), Float(-d.y / l * k))
                     if k > 0.97 { if rimSince == nil { rimSince = Date() } else if Date().timeIntervalSince(rimSince!) > 0.3 { game.running = true } }
@@ -241,8 +221,10 @@ struct TouchLayer: View {
             Color.clear.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                     let p = lastLook ?? v.startLocation
-                    let k = Float(3.1 / max(size.width, size.height))
-                    game.lookDelta += SIMD2(Float(v.location.x - p.x) * k, Float(v.location.y - p.y) * k)
+                    let dx = Float(v.location.x - p.x), dy = Float(v.location.y - p.y)
+                    let k = Float(5.4 / max(size.width, size.height)) * game.lookSensitivity
+                    let accel = 1 + min(1.0, hypotf(dx, dy) / 45)
+                    game.lookDelta += SIMD2(dx * k * accel, dy * k * accel * 0.85)
                     lastLook = v.location
                 }.onEnded { _ in lastLook = nil })
         }
@@ -328,7 +310,20 @@ struct SettingsView: View {
                         Text("草地密度 \(Int(s.grass * 100))%")
                         Slider(value: $s.grass, in: 0...1, step: 0.1)
                     }
+                    VStack(alignment: .leading) {
+                        Text("锐化 \(Int(s.sharpen * 100))%")
+                        Slider(value: $s.sharpen, in: 0...1, step: 0.1)
+                    }
+                    Picker("帧率", selection: $s.fpsMode) {
+                        Text("自动（推荐）").tag(0); Text("稳定 60").tag(1); Text("120").tag(2)
+                    }
                     Toggle("显示帧率", isOn: $s.showStats)
+                }
+                Section("操作") {
+                    VStack(alignment: .leading) {
+                        Text("视角灵敏度 \(String(format: "%.1f", s.look))×")
+                        Slider(value: $s.look, in: 0.4...2.5, step: 0.1)
+                    }
                 }
                 Section("声音") { Toggle("背景音乐（筝）", isOn: $s.music) }
                 Section("进度") {
@@ -338,7 +333,46 @@ struct SettingsView: View {
                 if !renderer.rtFromRender { Section { Text("这台设备不支持硬件光线追踪，已改用阴影贴图。").font(.footnote) } }
             }
             .navigationTitle("设置")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { renderer.settings = s; renderer.applySettings(); dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { renderer.settings = s; renderer.applySettings(); game.lookSensitivity = s.look; dismiss() } } }
         }
+    }
+}
+
+/// Speech bubbles over the townspeople (updated every frame, so they live in their own small model).
+struct BubbleLayer: View {
+    @ObservedObject var model: HUD.BubbleModel
+    var body: some View {
+        ZStack {
+            ForEach(model.list) { b in
+                VStack(spacing: 2) {
+                    Text(b.jp).font(.system(size: 17, weight: .semibold))
+                    Text(b.cn).font(.system(size: 13)).opacity(0.75)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.92)))
+                .foregroundStyle(Color(red: 0.2, green: 0.15, blue: 0.18))
+                .fixedSize()
+                .position(x: b.pos.x, y: b.pos.y - 24)
+                .opacity(b.on ? min(1, Double(b.t) * 2.5) : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+struct StatsView: View {
+    @ObservedObject var stats: HUD.StatsModel
+    let rt: Bool
+    var body: some View {
+        VStack {
+            HStack {
+                Text("\(stats.fps)/\(stats.hz) fps · GPU \(String(format: "%.1f", stats.gpuMS)) · CPU \(String(format: "%.1f", stats.cpuMS)) ms · \(rt ? "RT" : "SM")")
+                    .font(.caption.monospacedDigit()).padding(6).background(.black.opacity(0.5)).foregroundStyle(.white)
+                Spacer()
+            }
+            Spacer()
+        }
+        .padding(.top, 50).padding(.leading, 12).allowsHitTesting(false)
     }
 }

@@ -130,6 +130,7 @@ function acUnit(F, side, W, D, a) {
   fquad(G('window', F.cx, F.cz), F, side, W + (side % 2 ? 0.7 : 0), D + (side % 2 ? 0 : 0.7), a, 0.48, 0.55, 0.52, WIN[WI.ac], 0.01);
 }
 // a standard Japanese house / shop / apartment, local frame F at footprint centre (ground level)
+const DOORS = [];   // residential front doors (x, z in front of the door; outward normal)
 function buildHouse(F, W, D, o) {
   const floors = o.floors, wallH = floors * FH, y0 = 0.45, top = y0 + wallH;
   const wm = o.wallMat, wc = lin(o.wallCol), gW = G('window', F.cx, F.cz), gP = G('paint', F.cx, F.cz);
@@ -143,6 +144,7 @@ function buildHouse(F, W, D, o) {
   else {
     const da = rnd(-W / 2 + 1.0, -W / 2 + 2.0) * (chance(0.5) ? 1 : -1);
     fquad(gW, F, 0, W, D, da, y0, 0.95, 2.05, WIN[pick([WI.doorWood, WI.doorAlu])]);
+    { const dp = F.p(da, 0, D / 2 + 0.75), dn = F.n(0, 0, 1); DOORS.push({ x: dp[0], z: dp[2], nx: dn[0], nz: dn[2] }); }
     fbox(gP, F, 0, W, D, da, y0 + 2.25, 1.5, 0.08, 0.75, lin(0x5d5a55));
     LIGHTS.push(...[]);
     for (let k = 0; k < 2; k++) {
@@ -197,6 +199,7 @@ const SHOPS = ['cafe', 'wagashi', 'ramen', 'sushi', 'flower', 'books', 'sake', '
 const SHOP_V = { cafe: 'coffee', ramen: 'ramen', sake: 'sake', tea: 'tea', dango: 'dango', soba: 'soba', pharm: 'kusuri', souvenir: 'omiyage', sushi: 'sushi', books: 'hon', izakaya: 'sake', amami: 'dango' };
 const SHOP_N = { ramen: 'ramen', soba: 'soba', amami: 'amami', izakaya: 'sake', tea: 'tea', sushi: 'sushi', dango: 'dango', wagashi: 'plain', sake: 'sake', souvenir: 'plain' };
 let shopIdx = 0;
+const SHOPDOORS = [];   // the noren doorway of each shop (x, z just outside; outward normal)
 function buildShopFront(F, W, D, kind) {
   const gW = G('window', F.cx, F.cz), gS = G('sign', F.cx, F.cz), gP = G('paint', F.cx, F.cz);
   { // no rnd() here: the town's random sequence must stay as it was
@@ -208,6 +211,7 @@ function buildShopFront(F, W, D, kind) {
   for (let i = 0; i < nPanels; i++) fquad(gW, F, 0, W, D, -W / 2 + 0.3 + (i + 0.5) * pw, 0.45, pw - 0.05, 2.35, WIN[shut ? WI.shutter : open && i === Math.floor(nPanels / 2) ? WI.koshiLit : pick([WI.shopGlass, WI.shopGlass, WI.doorWood])]);
   // noren in the doorway
   if (open && !shut) { const a = -W / 2 + 0.3 + (Math.floor(nPanels / 2) + 0.5) * pw; fquad(gS, F, 0, W, D, a, 1.55, Math.min(pw - 0.2, 1.8), 1.15, SIGN['n_' + open], 0.12); }
+  { const a = -W / 2 + 0.3 + (Math.floor(nPanels / 2) + 0.5) * pw, dp = F.p(a, 0, D / 2 + 0.7), dn = F.n(0, 0, 1); SHOPDOORS.push({ x: dp[0], z: dp[2], nx: dn[0], nz: dn[2], kind, open: !!(open && !shut) }); }
   // awning
   const aw = pick(['aw_red', 'aw_green', 'aw_blue', 'aw_brown']);
   const yA = 2.95, out = 1.1, drop = 0.5, uv = SIGN[aw];

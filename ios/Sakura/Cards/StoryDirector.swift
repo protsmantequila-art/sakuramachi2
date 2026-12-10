@@ -44,7 +44,9 @@ final class StoryDirector: ObservableObject {
         markT -= dt
         if markT <= 0 { markT = 0.25; refreshMarkers() }
     }
+    private var warmed = false
     func refreshHUD() {
+        if !warmed { warmed = true; speech.warmUp() }
         hud.coins = st.coins
         hud.seals = st.seals.count
         hud.storyOn = st.tutorialDone
@@ -55,9 +57,17 @@ final class StoryDirector: ObservableObject {
     private func refreshMarkers() {
         let pl = game.player.pos
         var src: [HUD.MarkerSource] = []
+        let here = game.roomIdx
         for d in Story.cast {
             guard let p = npcs[d.id], p.vis, !p.hidden else { continue }
-            let dist = hypotf(p.x - pl.x, p.z - pl.z)
+            // someone in a room shows over its door while you are outside, and not at all from another room
+            let q = SIMD3(p.x, p.y, p.z), there = game.roomOf(q)
+            var at: SIMD3<Float>?
+            if there != here {
+                guard here == nil, let r = there else { continue }
+                at = game.rooms[r].outside + SIMD3(0, 2.9, 0)
+            }
+            let dist = at.map { hypotf($0.x - pl.x, $0.z - pl.z) } ?? hypotf(p.x - pl.x, p.z - pl.z)
             let target = hud.objectiveTarget == d.id
             if dist > (target ? 140 : 60) { continue }
             var sym = "⚔"
@@ -65,18 +75,18 @@ final class StoryDirector: ObservableObject {
             else if d.id == "genzo" { sym = st.tutorialDone ? "🍡" : "❗" }
             else if st.seals.count < d.needSeals || !st.tutorialDone { sym = "🔒" }
             if target { sym = "❗" }
-            src.append(HUD.MarkerSource(id: d.id, person: p, label: d.name, symbol: sym, hot: target, dist: Int(dist)))
+            src.append(HUD.MarkerSource(id: d.id, person: p, label: at != nil ? "\(d.name) · 店里" : d.name, symbol: sym, hot: target, dist: Int(dist), at: at))
         }
         // townspeople who want to play
         if st.tutorialDone {
-            for p in game.people.list where p.challenger && p.vis && p.storyID == nil {
+            for p in game.people.list where p.challenger && p.vis && p.storyID == nil && here == nil {
                 let dist = hypotf(p.x - pl.x, p.z - pl.z)
                 if dist < 14 { src.append(HUD.MarkerSource(id: "c\(ObjectIdentifier(p).hashValue)", person: p, label: "", symbol: "🃏", hot: false, dist: Int(dist))) }
             }
         }
         hud.markerModel.sources = src
         if let t = hud.objectiveTarget, let p = npcs[t] {
-            let d = Int(hypotf(p.x - pl.x, p.z - pl.z))
+            let d = Int(game.walkDist(to: SIMD3(p.x, p.y, p.z)))
             if hud.objectiveDist != d { hud.objectiveDist = d }
         } else if hud.objectiveDist != nil { hud.objectiveDist = nil }
     }

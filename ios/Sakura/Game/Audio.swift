@@ -354,15 +354,34 @@ final class AudioEngine {
         guard running else { return }
         switch name {
         case "ui": tone(880, .sine, 0, 0.005, 0.06, 0.12)
+        case "door":   // a wooden sliding door rattling open and knocking shut
+            burst(0, .lowpass, 420, 0.8, 0.32, 0.34); burst(0.03, .bandpass, 1500, 2.2, 0.05, 0.3)
+            for i in 0..<5 { burst(0.04 + Double(i) * 0.055, .bandpass, rng.range(700, 1100), 3, 0.05, 0.03) }
+            tone(140, .sine, 0.36, 0.003, 0.22, 0.12, f2: 80); burst(0.36, .bandpass, 900, 1.2, 0.16, 0.05)
+        case "chime":   // a shop's door chime
+            burst(0, .lowpass, 500, 0.8, 0.12, 0.25)
+            tone(1318.5, .sine, 0.05, 0.004, 0.1, 1.1, rev: 1); tone(1046.5, .sine, 0.5, 0.004, 0.1, 1.4, rev: 1)
         case "card": burst(0, .highpass, 3200, 0.7, 0.16, 0.05); burst(0.03, .bandpass, 1800, 0.9, 0.08, 0.06)
         case "summon":
+            burst(0, .bandpass, 600, 0.8, 0.0, 0, len: 0.5, gainEnv: [(0, 0.0001, 0), (0.35, 0.3, 0), (0.5, 0.0001, 1)])
+            tone(90, .sine, 0.3, 0.004, 0.45, 0.45, f2: 45)
             toneEnv(.triangle, 0, freq: [(0, 260, 0), (0.28, 880, 1)], gain: [(0, 0.0001, 0), (0.05, 0.09, 0), (0.32, 0.0001, 1)], len: 0.34, rev: 0.4)
             for (i, f) in [Float(1320), 1760, 2640].enumerated() { tone(f, .sine, 0.22 + Double(i) * 0.05, 0.003, 0.06, 0.9, rev: 1) }
         case "attack":
             toneEnv(.saw, 0, freq: [(0, 180, 0), (0.22, 90, 1)], gain: [(0, 0.0001, 0), (0.03, 0.05, 0), (0.26, 0.0001, 1)], len: 0.28, filt: (.lowpass, 900, 0.8))
             burst(0, .bandpass, 1400, 0.8, 0.0, 0, len: 0.3, gainEnv: [(0, 0.0001, 0), (0.12, 0.32, 0), (0.3, 0.0001, 1)])
         case "hit":
-            tone(120, .sine, 0, 0.003, 0.55, 0.3, f2: 45); burst(0, .lowpass, 700, 0.8, 0.35, 0.18); burst(0.01, .bandpass, 2400, 1, 0.12, 0.06)
+            tone(130, .sine, 0, 0.002, 0.7, 0.32, f2: 42); tone(65, .sine, 0, 0.004, 0.5, 0.4, f2: 35)
+            burst(0, .lowpass, 900, 0.8, 0.45, 0.2); burst(0, .bandpass, 2600, 1.2, 0.25, 0.05)
+        case "hitBig":
+            tone(110, .sine, 0, 0.002, 0.85, 0.55, f2: 32); tone(55, .sine, 0, 0.004, 0.7, 0.7, f2: 28)
+            burst(0, .lowpass, 700, 0.8, 0.6, 0.35, rev: 0.6); burst(0, .bandpass, 3000, 1, 0.3, 0.06); burst(0.05, .highpass, 3500, 0.7, 0.18, 0.25, rev: 1)
+        case "slash":
+            burst(0, .bandpass, 3200, 1.6, 0.0, 0, len: 0.22, gainEnv: [(0, 0.0001, 0), (0.05, 0.5, 0), (0.22, 0.0001, 1)])
+            toneEnv(.saw, 0, freq: [(0, 1800, 0), (0.15, 500, 1)], gain: [(0, 0.0001, 0), (0.02, 0.05, 0), (0.17, 0.0001, 1)], len: 0.18, filt: (.bandpass, 2200, 1.5))
+        case "shatter":
+            for i in 0..<12 { tone(rng.range(1800, 5200), .sine, Double(i) * 0.018, 0.001, 0.06, rng.range(0.1, 0.35), rev: 0.7) }
+            burst(0, .highpass, 2400, 0.7, 0.35, 0.2); burst(0.02, .bandpass, 900, 0.8, 0.2, 0.25, rev: 0.5); tone(200, .triangle, 0, 0.004, 0.14, 0.35, f2: 70)
         case "break":
             for i in 0..<7 { tone(rng.range(1800, 4200), .sine, Double(i) * 0.025, 0.001, 0.05, rng.range(0.08, 0.25), rev: 0.6) }
             burst(0, .highpass, 2600, 0.7, 0.25, 0.16); tone(220, .triangle, 0, 0.004, 0.12, 0.3, f2: 90)
@@ -474,7 +493,7 @@ final class AudioEngine {
         }
     }
     // ---------------------------------------------------------------- per frame (game thread)
-    struct Frame { var wind: Float; var night: Float; var elev: Float; var hour: Float; var time: Float; var trainX: Float; var trainV: Float; var trainDwell: Bool; var xing: Bool; var crowd: Float; var kids: Float; var railZ: Float; var railTop: Float; var riverX: Float; var riverZ0: Float; var riverZ1: Float; var waterY: Float; var townY: Float }
+    struct Frame { var wind: Float; var night: Float; var elev: Float; var hour: Float; var time: Float; var trainX: Float; var trainV: Float; var trainDwell: Bool; var xing: Bool; var crowd: Float; var kids: Float; var railZ: Float; var railTop: Float; var riverX: Float; var riverZ0: Float; var riverZ1: Float; var waterY: Float; var townY: Float; var indoor = false }
     func update(dt: Float, f: Frame, onToast: (String) -> Void) {
         guard running else { return }
         let cx = camPos.x, cz = camPos.z
@@ -489,8 +508,10 @@ final class AudioEngine {
         let pt = posAudio(SIMD3(f.trainX, f.railTop + 1, f.railZ), 25)
         loops.train = pt.gain * (0.05 + 0.5 * abs(f.trainV) / 12.5); loops.trainPan = pt.pan
         loops.crowd = 0; loops.kids = 0
-        if f.xing { xbellT -= dt; if xbellT <= 0 { xbellT += 0.42; xbellK ^= 1; xbell(xbellK, posAudio(SIMD3(0, f.townY + 2.5, f.railZ), 18)) } } else { xbellT = 0 }
+        if f.indoor { loops.wind = 0.006; loops.leaves = 0; loops.river = 0; loops.sea = 0; loops.train *= 0.2 }
+        if f.xing && !f.indoor { xbellT -= dt; if xbellT <= 0 { xbellT += 0.42; xbellK ^= 1; xbell(xbellK, posAudio(SIMD3(0, f.townY + 2.5, f.railZ), 18)) } } else { xbellT = 0 }
         birdT -= dt
+        if birdT <= 0 && f.indoor { birdT = 4 }
         if birdT <= 0 {
             birdT = rng.range(5, 13); let pan = rng.range(-0.8, 0.8)
             if f.elev > 3 { if rng.chance(0.55) { uguisu(pan, rng.range(0.04, 0.08)) } else { sparrowCall(pan, rng.range(0.03, 0.06)) } }

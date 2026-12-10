@@ -32,9 +32,9 @@ final class Player {
         var fx = mx, fz = mz
         let len = hypotf(fx, fz); if len > 1 { fx /= len; fz /= len }
         running = run
-        let speed: Float = run ? 7.2 : 3.9, sy = sinf(yaw), cy = cosf(yaw)
+        let speed: Float = run ? 7.8 : 4.3, sy = sinf(yaw), cy = cosf(yaw)
         let wx = (-sy * fz + cy * fx) * speed, wz = (-cy * fz - sy * fx) * speed
-        let k = onGround ? 1 - expf(-dt * 11) : 1 - expf(-dt * 1.5)
+        let k = onGround ? 1 - expf(-dt * 15) : 1 - expf(-dt * 1.5)
         vel.x += (wx - vel.x) * k; vel.z += (wz - vel.z) * k
         vel.y -= 22 * dt
         if jumpQ && onGround { vel.y = 6; onGround = false; onStep?("jump", false) }
@@ -46,7 +46,7 @@ final class Player {
             if g - oy > 0.55 { return true }
             if coll.H(x, z) < -0.75 && !coll.onSurface(x, z) { return true }
             if !coll.onSurface(x, z) && g - g0 > 0.02 { let hx = coll.H(x + 0.5, z) - coll.H(x - 0.5, z), hz = coll.H(x, z + 0.5) - coll.H(x, z - 0.5); if hypotf(hx, hz) > 1.25 { return true } }
-            if abs(x) > 700 || z < -600 || z > 300 { return true }
+            if oy < 250 && (abs(x) > 700 || z < -600 || z > 300) { return true }   // (rooms are baked far away, 300 m up)
             return false
         }
         if blocked(nx, nz) { if !blocked(nx, oz) { nz = oz } else if !blocked(ox, nz) { nx = ox } else { nx = ox; nz = oz } }

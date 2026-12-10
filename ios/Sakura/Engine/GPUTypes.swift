@@ -52,6 +52,7 @@ struct PostU {
     var texel = SIMD4<Float>(0, 0, 0.022, 0)          // texel xy, grain, fade
     var sunCol = SIMD4<Float>(1, 0.9, 0.7, 1)         // sun colour, flare strength
     var tint = SIMD4<Float>(1, 0.96, 0.9, 0)          // highlight tint, night
+    var fx = SIMD4<Float>(0.5, 0, 0, 0)               // sharpening
 }
 struct DetailU {
     var player = SIMD4<Float>(0, 0, 0, 52)

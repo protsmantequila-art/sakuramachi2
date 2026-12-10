@@ -13,6 +13,7 @@ struct PostU {
     float4 texel;    // xy 1/size of the source, z grain, w fade to black
     float4 sunCol;   // rgb sun colour for rays and flare, w flare strength
     float4 tint;     // rgb highlight tint, w night
+    float4 fx;       // x sharpening
 };
 struct PVOut { float4 pos [[position]]; float2 uv; };
 vertex PVOut vs_post(uint vid [[vertex_id]]) {
@@ -97,6 +98,14 @@ fragment float4 fs_final(PVOut in [[stage_in]], texture2d<float> src [[texture(0
     float2 ca = dc * r2 * 0.014;
     float3 c = float3(src.sample(sP, uv - ca).r, src.sample(sP, uv).g, src.sample(sP, uv + ca).b) * U.p.x;
     if (any(isnan(c))) c = float3(0.0);
+    // sharpening after the upscale: unsharp mask with a clamp against halos
+    if (U.fx.x > 0.001) {
+        float2 t = U.texel.xy;
+        float3 nb = (src.sample(sP, uv + float2(t.x, 0)).rgb + src.sample(sP, uv - float2(t.x, 0)).rgb + src.sample(sP, uv + float2(0, t.y)).rgb + src.sample(sP, uv - float2(0, t.y)).rgb) * 0.25 * U.p.x;
+        float3 d = c - nb;
+        float lim = 0.18 * luma(c) + 0.015;
+        c = max(c + clamp(d, -lim, lim) * U.fx.x * 1.6, float3(0.0));
+    }
     c += bloom.sample(sP, uv).rgb * U.p.y;
     c = neutralTonemap(max(c, float3(0.0)));
     c = linearToSrgb(c);

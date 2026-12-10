@@ -51,6 +51,7 @@ final class AppState: ObservableObject {
                 let audio = AudioEngine()
                 game.audio = audio
                 game.renderer = r
+                game.lookSensitivity = r.settings.look
                 DispatchQueue.main.async {
                     self.game = game; self.renderer = r; hud.loading = false
                     if !self.autotest { audio.start(); audio.musicOn = r.settings.music }

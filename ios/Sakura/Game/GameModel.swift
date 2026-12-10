@@ -35,6 +35,7 @@ final class GameModel {
     var stick = SIMD2<Float>(0, 0)
     var lookDelta = SIMD2<Float>(0, 0)
     var running = false
+    var lookSensitivity: Float = 1
     var currentInter: Inter?
     var currentPerson: Person?
     var rng = Rng(UInt32(truncatingIfNeeded: Int(Date().timeIntervalSince1970)))
@@ -44,6 +45,13 @@ final class GameModel {
     var story: StoryDirector!
     var stampTick = 0
     var lastHUD: Double = 0
+    // rooms you can walk into (Rooms.swift)
+    var rooms: [Room] = []
+    var roomIdx: Int?
+    var doorFade: Float = 0
+    var doorPhase = 0
+    var doorAction: (() -> Void)?
+    var doorHold: Float = 0
 
     static let drinks: [(String, Int)] = [("桜ソーダ", 130), ("抹茶ラテ", 150), ("ほうじ茶", 130), ("白桃ジュース", 140), ("缶コーヒー", 130), ("ラムネ", 120), ("いちご牛乳", 140), ("あったかいコーンスープ", 130), ("ゆず湯", 140)]
     static let fortunes: [(String, Float, Int)] = [("大吉", 12, 2), ("中吉", 18, 2), ("小吉", 18, 1), ("吉", 24, 1), ("末吉", 18, 0), ("凶", 10, -1)]
@@ -103,7 +111,13 @@ final class GameModel {
         birds.onSfx = { [weak self] k, pos in self?.audio?.sfx(k, at: pos, kind: "") }
         player.onStep = { [weak self] k, run in guard let self = self else { return }; self.audio?.step(k, run: run, surface: self.surface()) }
         tod.update(dt: 0)
+        loadRooms()
         story = StoryDirector(game: self)
+        addRoomPeople()
+        // grandpa works behind the counter of his shop
+        if let g = story.npcs["genzo"], let r = rooms.first(where: { $0.id == "soba" }), let s = r.spots.first(where: { $0.role == "genzo" }) {
+            g.x = s.p.x; g.y = s.p.y; g.z = s.p.z; g.yaw = s.yaw; g.yaw0 = s.yaw; g.room = r.id
+        }
         if let c = chars { people.assign(c) }
     }
 
@@ -113,8 +127,10 @@ final class GameModel {
         wind.update(dt: dt, t: time)
         tod.update(dt: dt)
         let playing = state == .play
+        updateDoor(dt: dt)
+        roomIdx = roomOf(player.pos)
         // look and move
-        if playing {
+        if playing && doorPhase == 0 {
             player.yaw -= lookDelta.x; player.pitch = clampf(player.pitch - lookDelta.y, -1.35, 1.35)
             player.update(dt: dt, mx: stick.x, mz: stick.y, run: running, coll: coll) { [unowned self] x, z, y in
                 var (a, b) = self.people.push(x, z, y)
@@ -150,18 +166,21 @@ final class GameModel {
             let dk = hypotf(camPos.x + 108, camPos.z - 40), kidsK: Float = tod.hour > 9 && tod.hour < 17.5 ? max(0, 1 - dk / 45) : 0
             let f = AudioEngine.Frame(wind: wind.s, night: tod.night, elev: tod.elev, hour: tod.hour, time: time, trainX: train.x, trainV: train.state == .run ? train.v : 0,
                                       trainDwell: train.state == .dwell, xing: train.xingActive, crowd: lvl, kids: kidsK * kidsK * 0.16, railZ: railZ, railTop: railTop,
-                                      riverX: world.num("RIVER_X"), riverZ0: world.num("RIVER_Z0"), riverZ1: world.num("RIVER_Z1"), waterY: world.num("WATER_Y"), townY: townY)
+                                      riverX: world.num("RIVER_X"), riverZ0: world.num("RIVER_Z0"), riverZ1: world.num("RIVER_Z1"), waterY: world.num("WATER_Y"), townY: townY,
+                                      indoor: roomIdx != nil)
             a.update(dt: dt, f: f) { [weak self] s in self?.hud.toast(s, 5) }
         }
     }
     func surface() -> String {
         let p = player.pos
+        if let i = roomIdx { return rooms[i].id == "konbini" ? "stone" : "wood" }
         if coll.onSurface(p.x, p.z) && p.y > townY + 0.3 { return "wood" }
         return p.y > 14 ? "gravel" : "stone"
     }
 
     // MARK: interactions
     func updateInteract(cam: SIMD3<Float>, fw: SIMD3<Float>) {
+        if doorPhase != 0 { currentInter = nil; currentPerson = nil; hud.setPrompt(nil); return }
         if player.sitting != nil { currentInter = nil; currentPerson = nil; hud.setPrompt("起身"); return }
         var best: Float = 1e9; var cur: Inter?
         for it in inters {
@@ -185,7 +204,8 @@ final class GameModel {
             story.talk(to: p)
             return
         }
-        guard let it = currentInter else { return }
+        guard let it = currentInter, doorPhase == 0 else { return }
+        if roomAction(it) { return }
         switch it.kind {
         case "vend":
             audio?.sfx("beep", at: nil, kind: ""); audio?.sfx("can", at: nil, kind: "")
@@ -310,7 +330,11 @@ final class HUD: ObservableObject {
     @Published var bannerCN = ""
     @Published var bannerSeal = ""
     @Published var bannerOn = false
-    @Published var bubbles: [Bubble] = []
+    final class BubbleModel: ObservableObject { @Published var list: [Bubble] = [] }
+    final class StatsModel: ObservableObject { @Published var fps = 0; @Published var gpuMS = 0.0; @Published var cpuMS = 0.0; @Published var hz = 120 }
+    let bubbleModel = BubbleModel()
+    let stats = StatsModel()
+    private var markTick = 0
     @Published var stampCount = 0
     @Published var omikuji: Omikuji?
     @Published var sitting = false
@@ -341,7 +365,7 @@ final class HUD: ObservableObject {
         var onClose: (() -> Void)?
         struct Option: Identifiable { let id = UUID(); let label: String; let action: () -> Void }
     }
-    struct MarkerSource { let id: String; weak var person: Person?; let label: String; let symbol: String; let hot: Bool; let dist: Int }
+    struct MarkerSource { let id: String; weak var person: Person?; let label: String; let symbol: String; let hot: Bool; let dist: Int; var at: SIMD3<Float>? = nil }
     struct Marker: Identifiable { let id: String; let label: String; let symbol: String; let hot: Bool; var pos: CGPoint; var scale: CGFloat }
     final class MarkerModel: ObservableObject { var sources: [MarkerSource] = []; @Published var list: [Marker] = [] }
     var bannerT: Float = 0
@@ -352,8 +376,10 @@ final class HUD: ObservableObject {
     }
     func banner(jp: String, cn: String, seal: String) { bannerJP = jp; bannerCN = cn; bannerSeal = seal; bannerOn = true; bannerT = 5.2 }
     func say(_ p: Person, _ line: (String, String)) {
-        bubbles.append(Bubble(jp: line.0, cn: line.1, person: p, t: 3.4))
-        if bubbles.count > 4 { bubbles.removeFirst(bubbles.count - 4) }
+        var b = bubbleModel.list
+        b.append(Bubble(jp: line.0, cn: line.1, person: p, t: 3.4))
+        if b.count > 4 { b.removeFirst(b.count - 4) }
+        bubbleModel.list = b
     }
     func tick(dt: Float) {
         if bannerT > 0 { bannerT -= dt; if bannerT <= 0 { bannerOn = false } }
@@ -362,11 +388,13 @@ final class HUD: ObservableObject {
     /// Project the speakers' heads to the screen (called by the renderer once per frame).
     func updateBubbles(dt: Float, viewProj: float4x4, size: CGSize) {
         let mm = markerModel
-        if !mm.sources.isEmpty || !mm.list.isEmpty {
+        markTick += 1
+        if (!mm.sources.isEmpty || !mm.list.isEmpty) && markTick % 2 == 0 {
             var out: [Marker] = []
             for s in mm.sources {
                 guard let p = s.person, p.vis else { continue }
-                let c = viewProj * SIMD4(p.x, p.y + p.height + 0.05 - p.sit, p.z, 1)
+                let w = s.at ?? SIMD3(p.x, p.y + p.height + 0.05 - p.sit, p.z)
+                let c = viewProj * SIMD4(w.x, w.y, w.z, 1)
                 if c.w <= 0.3 { continue }
                 let n = SIMD2(c.x / c.w, c.y / c.w)
                 if abs(n.x) > 1.05 || abs(n.y) > 1.05 { continue }
@@ -376,8 +404,8 @@ final class HUD: ObservableObject {
             }
             mm.list = out
         }
-        guard !bubbles.isEmpty else { return }
-        var list = bubbles
+        guard !bubbleModel.list.isEmpty else { return }
+        var list = bubbleModel.list
         for i in list.indices {
             list[i].t -= dt
             guard let p = list[i].person else { list[i].t = 0; continue }
@@ -388,6 +416,6 @@ final class HUD: ObservableObject {
             list[i].pos = CGPoint(x: CGFloat(n.x * 0.5 + 0.5) * size.width, y: CGFloat(-n.y * 0.5 + 0.5) * size.height)
         }
         list.removeAll { $0.t <= 0 }
-        bubbles = list
+        bubbleModel.list = list
     }
 }

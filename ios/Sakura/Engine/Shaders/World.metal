@@ -259,7 +259,7 @@ vertex VOut vs_person(uint vid [[vertex_id]], uint iid [[instance_id]],
 struct CharInst { float4x4 model; float4 anim; float4 colA; float4 colB; float4 face; };   // face: eye style, mouth, extra, seed (+2 while talking)
 struct CVOut {
     float4 pos [[position]];
-    float3 wpos; float3 nrm; float2 uv; float3 col; float fw; float hair; float4 sel; float4 cur; float4 prev;
+    float3 wpos; float3 nrm; float2 uv; float3 col; float fw; float hair; float occ; float4 sel; float4 cur; float4 prev;
 };
 inline float3 charSlot(float sl, CharInst ci) {
     int s = int(sl + 0.5);
@@ -284,11 +284,11 @@ inline float3 charSlot(float sl, CharInst ci) {
 vertex CVOut vs_char(uint vid [[vertex_id]], uint iid [[instance_id]],
                      device const packed_float3* P [[buffer(0)]], device const packed_float3* N [[buffer(1)]],
                      device const float2* SP [[buffer(2)]], device const packed_float3* PV [[buffer(3)]],
-                     device const float2* UV [[buffer(4)]], device const float* FL [[buffer(5)]],
+                     device const float2* UV [[buffer(4)]], device const float2* FO [[buffer(5)]],
                      device const CharInst* I [[buffer(6)]], constant FrameU& F [[buffer(10)]], constant float4& CO [[buffer(11)]]) {
     CharInst ci = I[iid];
     float2 sp = SP[vid]; float3 p = float3(P[vid]), n = float3(N[vid]), pv = float3(PV[vid]);
-    float fl = FL[vid], lnz = n.z;
+    float fl = FO[vid].x, lnz = n.z;
     float2 lr = pLimb(sp.y, ci.anim);
     // standing still: a little breathing in the arms and shoulders
     float still = (1.0 - saturate(ci.anim.y)) * step(ci.anim.z, 0.5);
@@ -299,12 +299,13 @@ vertex CVOut vs_char(uint vid [[vertex_id]], uint iid [[instance_id]],
     CVOut o;
     if (CO.x > 0.0) {
         if (fl > 1.5) {   // too thin to carry an outline: drop the triangle
-            o.pos = float4(0.0, 0.0, -2.0, 1.0); o.wpos = 0.0; o.nrm = float3(0, 1, 0); o.uv = 0.0; o.col = 0.0; o.fw = 0.0; o.hair = 0.0; o.sel = 0.0; o.cur = o.pos; o.prev = o.pos;
+            o.pos = float4(0.0, 0.0, -2.0, 1.0); o.wpos = 0.0; o.nrm = float3(0, 1, 0); o.uv = 0.0; o.col = 0.0; o.fw = 0.0; o.hair = 0.0; o.occ = 1.0; o.sel = 0.0; o.cur = o.pos; o.prev = o.pos;
             return o;
         }
         float3 origin = (ci.model * float4(0.0, 1.2, 0.0, 1.0)).xyz;
         float d = length(F.camPos.xyz - origin);
-        p += n * clamp(d * CO.x, 0.0032, 0.05);
+        float hairK = abs(sp.x - 1.0) < 0.5 ? 0.75 : 1.0;
+        p += n * clamp(d * CO.x, 0.0032, 0.05) * hairK;
     }
     float4 w = ci.model * float4(p, 1.0);
     o.wpos = w.xyz; o.nrm = normalize((ci.model * float4(n, 0.0)).xyz);
@@ -312,6 +313,7 @@ vertex CVOut vs_char(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.col = charSlot(sp.x, ci);
     o.fw = (fl > 0.5 && fl < 1.5) ? smoothstep(0.25, 0.55, lnz) : 0.0;
     o.hair = abs(sp.x - 1.0) < 0.5 ? 1.0 : 0.0;
+    o.occ = FO[vid].y;
     // blinking and talking
     float t = ci.anim.w, seed = fract(ci.face.w);
     bool closed = fract(t / 3.7 + seed * 3.1) < 0.035;
@@ -345,13 +347,15 @@ fragment GOut fs_char(CVOut in [[stage_in]], constant FrameU& F [[buffer(10)]], 
     }
     // two tones with a crisp terminator; faces stay light (anime faces carry no hard shading)
     float lit = smoothstep(0.0, 0.09, nl) * sh;
-    lit = max(lit, in.fw * mix(0.35, 0.85, sh));
+    // faces: a soft half-tone instead of a hard terminator
+    float faceLit = (0.62 + 0.38 * smoothstep(-0.45, 0.55, nl)) * mix(0.6, 1.0, sh);
+    lit = mix(lit, faceLit, saturate(in.fw * 1.6));
     float3 key = F.lightCol.rgb;
     float hemiT = N.y * 0.5 + 0.5;
     float3 amb = mix(F.ground.rgb * 0.9 + F.amb.rgb * 0.22, F.amb.rgb * 0.78 + F.zen.rgb * 0.22, hemiT);
     float3 shadeTone = amb * 1.2 + key * 0.16;
     float3 litTone = amb * 0.9 + key * 0.95;
-    float3 c = alb * mix(shadeTone, litTone, lit);
+    float3 c = alb * mix(shadeTone, litTone, lit) * mix(0.6, 1.0, in.occ);
     if (in.hair > 0.5) {   // the glossy ring on anime hair
         float b = dot(N, normalize(V + float3(0.0, 1.4, 0.0)));
         c += (key * 0.7 + amb * 0.3) * alb * 0.6 * smoothstep(0.8, 0.86, b) * (1.0 - smoothstep(0.9, 0.97, b)) * max(sh, 0.3);

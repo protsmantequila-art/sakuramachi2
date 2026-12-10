@@ -6,13 +6,30 @@ import UIKit
 
 /// User-adjustable render settings (persisted).
 struct RenderSettings: Codable {
-    var scale: Float = 0.7          // render resolution relative to the display when MetalFX upscales
+    var scale: Float = 0.75         // render resolution relative to the display when MetalFX upscales
     var metalFX = true
     var rtShadows = true
     var rtAO = true
     var grass: Float = 1
     var showStats = false
     var music = true
+    var fpsMode = 0                 // 0 automatic, 1 steady 60, 2 always 120
+    var look: Float = 1             // look sensitivity
+    var sharpen: Float = 0.5
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        scale = try c.decodeIfPresent(Float.self, forKey: .scale) ?? 0.75
+        metalFX = try c.decodeIfPresent(Bool.self, forKey: .metalFX) ?? true
+        rtShadows = try c.decodeIfPresent(Bool.self, forKey: .rtShadows) ?? true
+        rtAO = try c.decodeIfPresent(Bool.self, forKey: .rtAO) ?? true
+        grass = try c.decodeIfPresent(Float.self, forKey: .grass) ?? 1
+        showStats = try c.decodeIfPresent(Bool.self, forKey: .showStats) ?? false
+        music = try c.decodeIfPresent(Bool.self, forKey: .music) ?? true
+        fpsMode = try c.decodeIfPresent(Int.self, forKey: .fpsMode) ?? 0
+        look = try c.decodeIfPresent(Float.self, forKey: .look) ?? 1
+        sharpen = try c.decodeIfPresent(Float.self, forKey: .sharpen) ?? 0.5
+    }
     static func load() -> RenderSettings {
         if let d = UserDefaults.standard.data(forKey: "sakura.render"), let s = try? JSONDecoder().decode(RenderSettings.self, from: d) { return s }
         return RenderSettings()
@@ -62,7 +79,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var trainParts: [(mesh: World.Mesh, mat: String, m: float4x4)] = []
     private var armPivots: [float4x4] = [], armParts: [[(mesh: World.Mesh, mat: String, m: float4x4)]] = []
     private var catParts: [[(mesh: World.Mesh, pos: SIMD3<Float>)]] = []
-    private var lightsAll: [(p: SIMD3<Float>, c: SIMD3<Float>, I: Float, r: Float, xing: Bool)] = []
+    private var lightsAll: [(p: SIMD3<Float>, c: SIMD3<Float>, I: Float, r: Float, xing: Bool, indoor: Bool)] = []
     private var lightSel: [PointLightGPU] = []
     private var fujiInfo = SIMD4<Float>(0, 0, 0, 0)
     private var beamAngle: Float = 0, beamPos = SIMD3<Float>(0, 0, 0)
@@ -71,6 +88,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var prevVPValid = false
     var titleT: Float = 0
     var fadeT: Float = 1
+    private var wasIndoor = false
+    /// A camera cut (through a door): no motion blur or temporal history from the old view.
+    func cut() { prevVPValid = false; resetHistory = true; lightSel.removeAll() }
     // capture / autotest
     var captureNext = false
     var onCapture: ((UIImage) -> Void)?
@@ -120,7 +140,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .invalid
         view.framebufferOnly = true
-        view.preferredFramesPerSecond = 120
+        view.preferredFramesPerSecond = settings.fpsMode == 1 ? 60 : 120
         view.autoResizeDrawable = true
         view.isPaused = false
         view.enableSetNeedsDisplay = false
@@ -220,7 +240,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         for d in world.json["lights"] as? [[String: Any]] ?? [] {
             func f(_ k: String) -> Float { (d[k] as? NSNumber)?.floatValue ?? 0 }
             let c = (d["c"] as? [NSNumber])?.map { $0.floatValue } ?? [1, 0.8, 0.6]
-            lightsAll.append((SIMD3(f("x"), f("y"), f("z")), SIMD3(c[0], c[1], c[2]), f("I"), f("r"), d["xing"] as? Bool ?? false))
+            lightsAll.append((SIMD3(f("x"), f("y"), f("z")), SIMD3(c[0], c[1], c[2]), f("I"), f("r"), d["xing"] as? Bool ?? false, d["indoor"] as? Bool ?? false))
         }
         if let F = world.consts["FUJI"] as? [String: Any] {
             func f(_ k: String) -> Float { (F[k] as? NSNumber)?.floatValue ?? 0 }
@@ -348,7 +368,29 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     // MARK: - frame
+    private var cpuMS: Double = 0, slowTicks = 0, fastTicks = 0, rateFailures = 0
+    private var cpuT0: CFTimeInterval = 0
+    /// Frame pacing: a steady 60 is smoother than a 120 that keeps missing frames.
+    private func pace(_ view: MTKView, fps: Double) {
+        let want: Int
+        switch settings.fpsMode {
+        case 1: want = 60
+        case 2: want = 120
+        default:
+            if view.preferredFramesPerSecond >= 120 {
+                slowTicks = fps < 108 || gpuMS > 7.6 ? slowTicks + 1 : 0
+                if slowTicks >= 4 { slowTicks = 0; rateFailures += 1; view.preferredFramesPerSecond = 60 }
+                return
+            }
+            // at 60: try 120 again only with plenty of headroom, and give up after a few tries
+            fastTicks = gpuMS < 5.0 && cpuMS < 4.5 && rateFailures < 3 ? fastTicks + 1 : 0
+            if fastTicks >= 24 { fastTicks = 0; view.preferredFramesPerSecond = 120 }
+            return
+        }
+        if view.preferredFramesPerSecond != want { view.preferredFramesPerSecond = want }
+    }
     func draw(in view: MTKView) {
+        cpuT0 = CACurrentMediaTime()
         guard let drawableSize = Optional(view.drawableSize), drawableSize.width > 0 else { return }
         if outSize.w != Int(drawableSize.width) || outSize.h != Int(drawableSize.height) { allocateTargets(Int(drawableSize.width), Int(drawableSize.height)) }
         guard let colorTex = colorTex, let motionTex = motionTex, let depthTex = depthTex else { return }
@@ -390,6 +432,15 @@ final class Renderer: NSObject, MTKViewDelegate {
         F.viewProj = J * vp; F.viewProjNJ = vp; F.prevViewProj = prevVP; F.invViewProj = vp.inverse
         F.camPos = SIMD4(eye, game.time)
         tod.fill(&F, camForward: fwd)
+        let indoor = game.roomIdx != nil
+        if indoor {   // in a room: no sun or sky, a warm ambient that is brighter by day (light through the shoji)
+            let day = 1 - tod.lightsOn
+            let warm = SIMD3<Float>(0.30, 0.25, 0.20) * (0.5 + 0.5 * day)
+            F.lightDir.w = 0; F.lightCol = SIMD4(0, 0, 0, F.lightCol.w)
+            F.amb = SIMD4(warm, F.amb.w); F.ground = SIMD4(warm * 0.55, 0); F.zen = SIMD4(warm * 1.15, 0)
+            F.sunC.w = 0.06; F.fog.w = 0
+        }
+        if indoor != wasIndoor { wasIndoor = indoor; lightSel.removeAll() }
         F.wind = game.wind.value
         F.viewport = SIMD4(Float(renderSize.w), Float(renderSize.h), 1 / Float(renderSize.w), 1 / Float(renderSize.h))
         let useRT = rt != nil && settings.rtShadows, useAO = rt != nil && settings.rtAO
@@ -461,7 +512,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             for (i, piv) in armPivots.enumerated() where i < rt.armBLAS.count { dyn.append((rt.armBLAS[i], piv * float4x4.rotationZ(tr.armAngle), RTScene.maskVehicle)) }
             tlas = rt.update(frame: fi, cmd: cmd, dynamic: dyn)
         }
-        if !useRT, let sm = shadowTex { encodeShadow(cmd, sm) }
+        if !useRT && !indoor, let sm = shadowTex { encodeShadow(cmd, sm) }
         // main pass
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = colorTex; rp.colorAttachments[0].loadAction = .clear; rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1); rp.colorAttachments[0].storeAction = .store
@@ -500,16 +551,28 @@ final class Renderer: NSObject, MTKViewDelegate {
         prevVP = vp
         hud.updateBubbles(dt: dt, viewProj: vp, size: view.bounds.size)
         statFrames += 1
-        if now - statT > 0.5 { hud.fps = Int(Double(statFrames) / (now - statT) + 0.5); statT = now; statFrames = 0; hud.gpuMS = gpuMS }
+        if now - statT > 0.5 {
+            let fps = Double(statFrames) / (now - statT)
+            pace(view, fps: fps)
+            if settings.showStats { hud.stats.fps = Int(fps + 0.5); hud.stats.gpuMS = gpuMS; hud.stats.cpuMS = cpuMS; hud.stats.hz = view.preferredFramesPerSecond }
+            statT = now; statFrames = 0
+        }
         cmd.commit()
+        cpuMS = cpuMS * 0.9 + (CACurrentMediaTime() - cpuT0) * 1000 * 0.1
     }
 
     private func selectLights(eye: SIMD3<Float>, fwd: SIMD3<Float>) {
         let lo = game.tod.lightsOn
         lightSel.removeAll(keepingCapacity: true)
+        if game.roomIdx != nil {   // in a room its lamps are on whatever the hour
+            for l in lightsAll where l.indoor && simd_distance_squared(l.p, eye) < 30 * 30 && lightSel.count < maxLights - 3 {
+                lightSel.append(PointLightGPU(posR: SIMD4(l.p, l.r * 1.25), colI: SIMD4(l.c, l.I)))
+            }
+            return
+        }
         if lo < 0.02 { return }
         var best: [(Float, Int)] = []
-        for (i, l) in lightsAll.enumerated() where l.I > 0 && !l.xing {
+        for (i, l) in lightsAll.enumerated() where l.I > 0 && !l.xing && !l.indoor {
             let d = l.p - eye, d2 = simd_length_squared(d)
             if d2 > 110 * 110 { continue }
             let ahead = (d.x * fwd.x + d.z * fwd.z) / sqrtf(d2 + 1)
@@ -527,7 +590,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             case .sign: u.emissive.w = 0.3 + lo * 1.4
             case .lantern: u.emissive.w = 0.12 + lo * 2.8
             default:
-                if k == "xingA" { u.emissive.w = game.train.xingActive && game.train.lampPhase == 0 ? 7 : 0 }
+                if k == "shoji" { u.emissive.w = 0.55 * (0.2 + 0.8 * (1 - lo)) }   // paper screens glow with daylight
+                else if k == "xingA" { u.emissive.w = game.train.xingActive && game.train.lampPhase == 0 ? 7 : 0 }
                 else if k == "xingB" { u.emissive.w = game.train.xingActive && game.train.lampPhase == 1 ? 7 : 0 }
                 else { continue }
             }
@@ -751,7 +815,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             drawMesh(enc, bm, instances: nBirds)
         }
         // grass around the player
-        let nGrass = Int(Float(grassMax) * clampf(settings.grass, 0, 1))
+        let nGrass = game.roomIdx != nil ? 0 : Int(Float(grassMax) * clampf(settings.grass, 0, 1))
         if nGrass > 0, let p = ps["grass"], let zt = world.textures[(world.json["special"] as? [String: Any])?["zoneTex"] as? String ?? ""] {
             enc.setRenderPipelineState(p); enc.setCullMode(.none)
             enc.setVertexBuffer(grassVB, offset: 0, index: 0); enc.setVertexBuffer(grassUV, offset: 0, index: 2); enc.setVertexBuffer(grassOff, offset: 0, index: 6)
@@ -842,7 +906,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
         // falling petals
-        if let p = ps["petal"], let dt = world.textures[(world.json["special"] as? [String: Any])?["detailTex"] as? String ?? ""] {
+        if game.roomIdx == nil, let p = ps["petal"], let dt = world.textures[(world.json["special"] as? [String: Any])?["detailTex"] as? String ?? ""] {
             enc.setRenderPipelineState(p); enc.setDepthStencilState(dsOpaque)
             enc.setVertexBuffer(petalSeed, offset: 0, index: 6)
             var D = DetailU(); D.sunW = SIMD4(tod.lightDir, 0)
@@ -852,7 +916,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: game.tod.night > 0.9 ? petalMax / 2 : petalMax)
         }
         // lighthouse beam at night
-        if tod.lightsOn > 0.02, let bm = beamMesh, let p = ps["beam"] {
+        if tod.lightsOn > 0.02 && game.roomIdx == nil, let bm = beamMesh, let p = ps["beam"] {
             enc.setRenderPipelineState(p); enc.setDepthStencilState(dsNoWrite)
             var o = objU(bm, model: float4x4.translation(beamPos) * float4x4.rotationY(beamAngle), instanced: false); enc.setVertexBytes(&o, length: MemoryLayout<ObjU>.stride, index: 11)
             bind(enc, bm)
@@ -898,10 +962,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         P.p = SIMD4(exposure > 0 ? exposure : 1, (0.36 + 0.22 * tod.night), 0.92, Float(outSize.w) / Float(max(1, outSize.h)))
         P.grade = SIMD4(1.1 + 0.06 * tod.night, 1.05, 0.3 + 0.12 * tod.night, game.time)
         if game.state == .title { fadeT = max(0, fadeT - dt * 0.8) } else { fadeT = max(0, fadeT - dt * 2) }
-        P.texel = SIMD4(0, 0, 0.022, fadeT)
+        P.texel = SIMD4(0, 0, 0.022, max(fadeT, game.doorFade))
+        if game.roomIdx != nil { P.sun.z = 0 }
         P.sunCol = SIMD4(tod.c3(4) * (0.55 + 0.25 * (1 - smoothstepf(5, 25, tod.elev))), 1)
         let hi = simd_mix(SIMD3<Float>(1, 0.97, 0.92), SIMD3<Float>(1, 0.9, 0.78), SIMD3(repeating: 1 - smoothstepf(3, 20, tod.elev)))
         P.tint = SIMD4(hi, tod.night)
+        P.fx = SIMD4(settings.sharpen * (scaler != nil ? 1 : 0.6), 0, 0, 0)
         return P
     }
     private func postPass(_ cmd: MTLCommandBuffer, _ target: MTLTexture, _ pipe: String, load: Bool = false, _ setup: (MTLRenderCommandEncoder) -> Void) {
@@ -933,6 +999,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         U = P
         postPass(cmd, rays, "rays") { e in e.setFragmentTexture(depth, index: 0); e.setFragmentTexture(sv, index: 1); e.setFragmentBytes(&U, length: MemoryLayout<PostU>.stride, index: 0) }
+        U.texel.x = 1 / Float(src.width); U.texel.y = 1 / Float(src.height)
         // final to the screen (and to a capture texture when a photo is taken)
         let finalSetup: (MTLRenderCommandEncoder) -> Void = { e in
             e.setFragmentTexture(src, index: 0); e.setFragmentTexture(self.bloomTex[0], index: 1); e.setFragmentTexture(rays, index: 2); e.setFragmentTexture(sv, index: 3)

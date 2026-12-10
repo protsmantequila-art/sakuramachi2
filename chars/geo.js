@@ -21,7 +21,7 @@ export const bez2 = (a, b, c, t) => add(add(scl(a, (1 - t) * (1 - t)), scl(b, 2 
 export const bez3 = (a, b, c, d, t) => { const u = 1 - t; return add(add(scl(a, u * u * u), scl(b, 3 * u * u * t)), add(scl(c, 3 * u * t * t), scl(d, t * t * t))); };
 
 export class Builder {
-  constructor() { this.P = []; this.N = []; this.S = []; this.V = []; this.U = []; this.I = []; this.F = []; }
+  constructor() { this.P = []; this.N = []; this.S = []; this.V = []; this.U = []; this.I = []; this.F = []; this.O = []; }
   get count() { return this.P.length / 3; }
   /// A parametric surface: fn(u, v) -> point, u around (wraps if `wrap`), v along. Normals are smoothed over the patch.
   /// opts: slot, part, pv (pivot), uv(u, v, p) -> [s, t] face uv or null, flip, capStart/capEnd (close the ends of a wrapped patch)
@@ -63,13 +63,14 @@ export class Builder {
       let n = norm(nrm[k]);
       if (opts.normalFn) n = opts.normalFn(p, n);
       const uv = opts.uv ? opts.uv(p, n) : [-1, -1];
-      this.vtx(p, n, slot, part, pv, uv, face);
+      const occ = typeof opts.occ === 'function' ? opts.occ(p, n) : (opts.occ ?? 1);
+      this.vtx(p, n, slot, part, pv, uv, face, occ);
     });
     for (const t of tris) this.I.push(base + t[0], base + t[1], base + t[2]);
     return this;
   }
-  vtx(p, n, slot, part, pv, uv = [-1, -1], face = 0) {
-    this.P.push(p[0], p[1], p[2]); this.N.push(n[0], n[1], n[2]); this.S.push(slot, part); this.V.push(pv[0], pv[1], pv[2]); this.U.push(uv[0], uv[1]); this.F.push(face);
+  vtx(p, n, slot, part, pv, uv = [-1, -1], face = 0, occ = 1) {
+    this.P.push(p[0], p[1], p[2]); this.N.push(n[0], n[1], n[2]); this.S.push(slot, part); this.V.push(pv[0], pv[1], pv[2]); this.U.push(uv[0], uv[1]); this.F.push(face); this.O.push(occ);
     return this.count - 1;
   }
   /// Ellipsoid centred at c with radii r; deform(p, nx, ny, nz) may move points (in the ellipsoid's frame).
@@ -115,9 +116,10 @@ export class Builder {
     if (caps) for (const end of [0, 1]) {
       const r = rad(end); if (r[0] < 1e-4 && r[1] < 1e-4) continue;
       const p = path(end), { T, B, U } = frame(end), n = end ? T : scl(T, -1);
-      const c0 = this.vtx(p, n, opts.slot || 0, opts.part || 0, opts.pv || [0, 0, 0]);
+      const fl = opts.noOutline ? 2 : 0, oc = typeof opts.occ === 'number' ? opts.occ : 1;
+      const c0 = this.vtx(p, n, opts.slot || 0, opts.part || 0, opts.pv || [0, 0, 0], [-1, -1], fl, oc);
       const first = this.count;
-      for (let j = 0; j < nu; j++) { const a = j / nu * TAU; this.vtx(add(p, add(scl(B, Math.cos(a) * r[0]), scl(U, Math.sin(a) * r[1]))), n, opts.slot || 0, opts.part || 0, opts.pv || [0, 0, 0]); }
+      for (let j = 0; j < nu; j++) { const a = j / nu * TAU; this.vtx(add(p, add(scl(B, Math.cos(a) * r[0]), scl(U, Math.sin(a) * r[1]))), n, opts.slot || 0, opts.part || 0, opts.pv || [0, 0, 0], [-1, -1], fl, oc); }
       for (let j = 0; j < nu; j++) { const a = first + j, b = first + (j + 1) % nu; if (end) this.I.push(c0, a, b); else this.I.push(c0, b, a); }
     }
     return this;
@@ -135,7 +137,7 @@ export class Builder {
   }
   merge(o) {
     const base = this.count;
-    this.P.push(...o.P); this.N.push(...o.N); this.S.push(...o.S); this.V.push(...o.V); this.U.push(...o.U); this.F.push(...o.F);
+    this.P.push(...o.P); this.N.push(...o.N); this.S.push(...o.S); this.V.push(...o.V); this.U.push(...o.U); this.F.push(...o.F); this.O.push(...o.O);
     for (const i of o.I) this.I.push(i + base);
     return this;
   }
@@ -146,7 +148,7 @@ export class Builder {
     for (let k = from; k < n; k++) {
       const p = [-this.P[k * 3], this.P[k * 3 + 1], this.P[k * 3 + 2]], nn = [-this.N[k * 3], this.N[k * 3 + 1], this.N[k * 3 + 2]];
       const part = this.S[k * 2 + 1];
-      this.vtx(p, nn, this.S[k * 2], swap[part] ?? part, [-this.V[k * 3], this.V[k * 3 + 1], this.V[k * 3 + 2]], [this.U[k * 2] >= 0 ? 1 - this.U[k * 2] : -1, this.U[k * 2 + 1]], this.F[k]);
+      this.vtx(p, nn, this.S[k * 2], swap[part] ?? part, [-this.V[k * 3], this.V[k * 3 + 1], this.V[k * 3 + 2]], [this.U[k * 2] >= 0 ? 1 - this.U[k * 2] : -1, this.U[k * 2 + 1]], this.F[k], this.O[k]);
     }
     const off = n - from;
     const tris = [];

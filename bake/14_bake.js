@@ -57,6 +57,7 @@ function bakeGeo(g) {
   return out;
 }
 async function bake() {
+  if (typeof buildInteriors === 'function' && !INTERIORS.length) buildInteriors();
   scene.updateMatrixWorld(true);
   const skip = new Set(), J = { version: 1, meshes: [], materials: {}, textures: [], special: {} };
   const skipTree = o => o && o.traverse(c => skip.add(c));
@@ -111,7 +112,9 @@ async function bake() {
   // gameplay data
   const kindOf = l => /饮料/.test(l) ? 'vend' : /参拜/.test(l) ? 'pray' : /签/.test(l) ? 'omikuji' : /绘马/.test(l) ? 'ema' : /净手/.test(l) ? 'chozuya' : /猫/.test(l) ? 'cat' : /坐/.test(l) ? 'bench' : /五重塔/.test(l) ? 'pagoda' : 'info';
   J.inter = INTER.map(i => ({ x: i.x, y: i.y ?? null, z: i.z, r: i.r, label: i.label, kind: kindOf(i.label) }));
-  J.stamps = STAMPS; J.benches = BENCHES; J.lights = LIGHTS.map(L => ({ x: L.x, y: L.y, z: L.z, c: L.c.toArray(), I: L.I, r: L.r, xing: !!L.xing })); J.lanterns = LANTERN_SPOTS;
+  J.stamps = STAMPS; J.benches = BENCHES; J.lights = LIGHTS.map(L => ({ x: L.x, y: L.y, z: L.z, c: L.c.toArray(), I: L.I, r: L.r, xing: !!L.xing, indoor: !!L.indoor }));
+  J.interiors = INTERIORS.map(R => ({ id: R.id, name: R.name, x: R.X, z: R.Z, y: 300, w: R.W, d: R.D, spawn: R.spawn, inter: R.inter, npcs: R.npcs }));
+  J.doors = DOORS; J.shopdoors = SHOPDOORS; J.konbini = { x: 46.5, z: 71.7, nx: 0, nz: 1 }; J.lanterns = LANTERN_SPOTS;
   J.routes = {}; for (const k in ROUTES) { const R = ROUTES[k]; J.routes[k] = { pts: R.pts, hw: R.hw, loop: R.loop, step: R.step, yOff: R.yOff, ys: bakeBuf(new Float32Array(R.ys)), stops: R.stops || null, vmax: R.vmax || null, len: R.len }; }
   J.people_spawn = PEOPLE.map(p => ({ kind: p.kind, route: p.route ? p.route.key : null, s: p.s, dir: p.dir, speed: p.speed, off: p.off, hours: p.hours, cols: p.cols, x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode: p.mode, sit: p.sit || 0, clerk: !!p.clerk, waiting: !!p.waiting, bike: !!p.bike, jog: !!p.jog, pause: p.pauseP || 0, scale: p.scale, lines: p.lines, cheer: p.cheer !== undefined, buddy: p.buddy ? PEOPLE.indexOf(p.buddy) : -1 }));
   J.koi = { geo: J.koi, list: KOI.list }; J.nobori_n = NOBORI.mesh ? NOBORI.mesh.count : 0;
@@ -134,3 +137,4 @@ async function bake() {
   return { meshes: J.meshes.length, materials: Object.keys(J.materials).length, textures: J.textures.length, bin: total, json: js.length };
 }
 window.__bake = bake;
+window.__int = { build: () => buildInteriors(), list: () => INTERIORS, LIGHTS, POOL, pool: () => { poolTick = 5; updateLightPool(); } };

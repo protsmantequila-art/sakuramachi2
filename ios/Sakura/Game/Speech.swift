@@ -13,6 +13,12 @@ final class Speech {
         female = f
         male = best(ja.filter { $0.gender == .male })
     }
+    /// Load the voice before the first line is needed (the first utterance otherwise stalls a frame or two).
+    func warmUp() {
+        guard let v = female else { return }
+        let u = AVSpeechUtterance(string: "。"); u.voice = v; u.volume = 0
+        synth.speak(u)
+    }
     /// `pitch` is tuned for the female voice; a real male voice (if installed) is used for men at a natural pitch.
     func say(_ text: String, pitch: Float, rate: Float = 0.5, isMale: Bool = false, volume: Float = 0.85) {
         guard enabled, !text.isEmpty else { return }

@@ -376,7 +376,7 @@ struct TownMap: View {
                     ctx.draw(Text(d.name + (done ? " ✓" : "")).font(.system(size: 12, weight: .bold)).foregroundColor(.black), at: CGPoint(x: c.x, y: c.y - r - 9))
                 }
                 // you
-                let pp = g.player.pos, yaw = g.player.yaw
+                let pp = g.townPos(g.player.pos), yaw = g.roomIdx.map { i in atan2f(-g.rooms[i].door.z, -g.rooms[i].door.w) } ?? g.player.yaw
                 let c = pt(pp.x, pp.z), f = CGPoint(x: CGFloat(-sinf(yaw)), y: CGFloat(-cosf(yaw)))
                 var arrow = Path()
                 arrow.move(to: CGPoint(x: c.x + f.x * 14, y: c.y + f.y * 14))

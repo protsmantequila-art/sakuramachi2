@@ -21,6 +21,6 @@ html_t = head_t + '\n<script type="module">\n' + js_t + '\n</script>\n</body>\n<
 print('built', len(html), 'bytes;', js.count('\n'), 'js lines; files:', [p.name for p in parts])
 
 # bake edition: the game + the exporter (never shipped)
-bake_js = (root / 'bake' / '14_bake.js').read_text()
+bake_js = (root / 'bake' / '13_interiors.js').read_text() + '\n' + (root / 'bake' / '14_bake.js').read_text()
 html_b = head + '\n<script type="module">\n' + js + '\n' + bake_js + '\n</script>\n</body>\n</html>\n'
 (root / 'dist' / 'bake.html').write_text(html_b)

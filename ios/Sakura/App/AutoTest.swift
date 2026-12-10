@@ -44,6 +44,12 @@ final class AutoTest {
             Shot(name: "07_crossing_sea", eye: eye(9, 70), yaw: .pi, pitch: -0.02, hour: 16.8),
             Shot(name: "08_shrine", eye: eye(0, -140), yaw: 0, pitch: 0.12, hour: 10.0),
         ]
+        // the rooms you can walk into
+        func room(_ id: String) -> Room? { game.rooms.first { $0.id == id } }
+        if let r = room("soba") { shots.append(Shot(name: "09_soba_noon", eye: r.spawn + SIMD3(0.9, 1.62, -0.3), yaw: 0.1, pitch: -0.1, hour: 12.5)) }
+        if let r = room("home") { shots.append(Shot(name: "10_home_night", eye: r.c + SIMD3(0.6, 1.82, 2.0), yaw: 0.28, pitch: -0.2, hour: 20.5)) }
+        if let r = room("amami") { shots.append(Shot(name: "11_amami", eye: r.spawn + SIMD3(0, 1.62, -0.2), yaw: 0, pitch: -0.08, hour: 15.5)) }
+        if let r = room("konbini") { shots.append(Shot(name: "12_konbini_evening", eye: r.spawn + SIMD3(1.5, 1.62, -0.4), yaw: -0.35, pitch: -0.08, hour: 19.0)) }
         game.state = .play
         game.hud.showTitle = false
         game.story.refreshHUD()
@@ -103,8 +109,19 @@ final class AutoTest {
         stand(g, at: -66.9, 22.5, facing: -66.9, 16.4)
         await wait(2.5)
         await screenshot("09_grandpa_shop")
+        // 1b. through the door into the shop, grandpa behind the counter
+        if let i = g.rooms.firstIndex(where: { $0.id == "soba" }) {
+            g.placeInside(i)
+            await wait(2.5)
+            await screenshot("09b_soba_inside")
+            let c = g.rooms[i].c
+            stand(g, at: c.x + 0.6, c.z - 1.15, facing: c.x + 0.6, c.z - 2.95)
+            AutoTest.log("in the shop: room \(g.roomIdx.map { g.rooms[$0].id } ?? "none"), prompt \(g.hud.prompt ?? "-")")
+        } else {
+            AutoTest.log("no soba room")
+            stand(g, at: -66.9, 19.2, facing: -66.9, 16.4)
+        }
         // 2. the first conversation
-        stand(g, at: -66.9, 19.2, facing: -66.9, 16.4)
         story.talkStory("genzo")
         await wait(2.6)
         await screenshot("10_dialogue")
@@ -145,6 +162,16 @@ final class AutoTest {
         story.closePack()
         for _ in 0..<20 where g.hud.dialogue != nil { story.nextLine(); await wait(0.1) }
         g.hud.dialogue = nil; g.state = .play
+        // 4b. grandpa's house: the futon and the desk
+        if let i = g.rooms.firstIndex(where: { $0.id == "home" }) {
+            g.setTime(19.5); g.tod.speed = 0
+            g.placeInside(i)
+            let c = g.rooms[i].c
+            stand(g, at: c.x - 1.6, c.z + 1.2, facing: c.x - 2.7, c.z + 1.4)
+            await wait(2.5)
+            await screenshot("17b_home")
+            g.setTime(15.5); g.tod.speed = 0
+        }
         // 5. a keeper on the bridge, seen from the street
         s = story.st; s.seals = ["春之花印", "虫之花印"]; s.beaten = ["genzo", "kenta", "koharu"]; story.st = s; story.refreshHUD()
         stand(g, at: 80.8, -49.6, facing: 76.5, -50)
