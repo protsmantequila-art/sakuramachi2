@@ -30,9 +30,9 @@ struct Duelist {
 enum Story {
     static let starterDeck: [Int] = [1, 2, 3, 4, 4, 5, 5, 6, 8, 9, 10, 12, 18, 101, 105, 106, 102, 201, 202, 203]
     static let cast: [Duelist] = [
-        Duelist(id: "genzo", name: "源三爷爷", title: "驹子店「ひなた屋」老板 · 前札王", icon: "🍡", kind: "elder", cols: [0xe5bb9f, 0xd6d3cf, 0x2b3a5c, 0x3b3b3e, 0x3a302a, 0x7a2a22],
+        Duelist(id: "genzo", name: "源三爷爷", title: "荞麦面馆「ひなた屋」老板 · 前札王", icon: "🍜", kind: "elder", cols: [0xe5bb9f, 0xd6d3cf, 0x2b3a5c, 0x3b3b3e, 0x3a302a, 0x7a2a22],
                 level: 0, deck: [1, 1, 2, 4, 5, 6, 7, 7, 10, 11, 12, 12, 41, 55, 101, 101, 109, 105, 201, 203],
-                seal: nil, reward: [], coins: 500, needSeals: 0, place: SIMD2(-66.9, 16.4), yaw: 0, placeHint: "春风商店街的驹子店", voice: (0.78, 0.46)),
+                seal: nil, reward: [], coins: 500, needSeals: 0, place: SIMD2(-66.9, 16.4), yaw: 0, placeHint: "春风商店街的荞麦面馆", voice: (0.78, 0.46)),
         Duelist(id: "koharu", name: "小春", title: "桜町高中二年级", icon: "🌸", kind: "schoolgirl", cols: [0xf6dcc9, 0x6b4a32, 0xf6f6f2, 0x24294a, 0x3a2a22, 0xd94f5c],
                 level: 1, deck: [2, 13, 29, 29, 5, 5, 7, 43, 30, 1, 1, 3, 4, 4, 12, 101, 101, 105, 201, 202],
                 seal: "春之花印", reward: [29, 30], coins: 300, needSeals: 0, place: SIMD2(76.5, -50), yaw: 1.57, placeHint: "河上的朱红太鼓桥", voice: (1.32, 0.5)),
@@ -68,7 +68,7 @@ enum Story {
     static func intro() -> [Line] { [
         Line(who: "", cn: "三月末，春假。"),
         Line(who: "", cn: "你坐着海边的小电车，来到爷爷住的小镇——桜町。"),
-        Line(who: "", cn: "爷爷在春风商店街开了一家驹子店「ひなた屋」。妈妈说，他准备了一个惊喜。"),
+        Line(who: "", cn: "爷爷在春风商店街开了一家荞麦面馆「ひなた屋」。妈妈说，他准备了一个惊喜。"),
     ] }
     static func talk(_ id: String, _ st: StoryState, night: Bool) -> (lines: [Line], duel: Bool, ask: String?) {
         let won = st.beaten.contains(id), seals = st.seals.count
@@ -86,7 +86,7 @@ enum Story {
                 return ([Line(who: "genzo", cn: "八枚花印……真的集齐了！今晚去神社旁的千年樱看看吧。", jp: "よくやった！")], false, nil)
             }
             if st.finished { return ([Line(who: "genzo", cn: "千年樱开了啊……你让整个镇子都想起了春天。要不要再陪爷爷打一局？", jp: "ありがとうな。")], true, "再来一局") }
-            return ([Line(who: "genzo", cn: ["卡包一包 100 元，看看今天手气怎么样？", "卡组要常常调整。强的卡不一定适合你。", "★5 以上的灵要祭品才能召唤，别忘了。", "陷阱要先盖放，下一回合起才能发动。"].randomElement()!, jp: "いらっしゃい！")], true, "陪爷爷打一局")
+            return ([Line(who: "genzo", cn: ["面馆的柜台上也卖卡包，一包 100 元，看看今天手气怎么样？", "卡组要常常调整。强的卡不一定适合你。", "★5 以上的灵要祭品才能召唤，别忘了。", "陷阱要先盖放，下一回合起才能发动。"].randomElement()!, jp: "いらっしゃい！")], true, "陪爷爷打一局")
         case "koharu":
             if won { return ([Line(who: "koharu", cn: "千年樱开花的时候，一定要叫上我一起去看！还有——下次我不会输的！", jp: "また遊ぼうね！")], true, "再来一局") }
             return ([
@@ -176,7 +176,7 @@ enum Story {
             Line(who: "genzo", cn: "每年春天，八枚花印的光聚在一起，女神才会醒来，让千年樱满开。可今年，花印的光都暗了……"),
             Line(who: "genzo", cn: "只有真心的对决，才能让花印重新亮起来。你去挑战守札人吧！赢了，他们就会把花印交给你。"),
             Line(who: "genzo", cn: "太鼓桥上的小春、公园的健太、海边的大吾、商店街的松田会长、车站的驿长、富士见台的阿留婆婆，还有神社的巫女小澪……第八位嘛，到时候自然会出现。"),
-            Line(who: "genzo", cn: "卡不够强就来店里买卡包。点右上角的「札帖」可以整理卡组、查看花印。去吧！"),
+            Line(who: "genzo", cn: "卡不够强就来面馆买卡包。点右上角的「札帖」可以整理卡组、查看花印。去吧！"),
         ]
         case "koharu": return [Line(who: "koharu", cn: "呜……输了！不过好开心！这是「春之花印」，给你～", jp: "負けちゃった！")]
         case "kenta": return [Line(who: "kenta", cn: "可恶……独角仙也会输啊。给你，「虫之花印」。下次我一定赢回来！", jp: "くそー！")]
@@ -198,7 +198,7 @@ enum Story {
     }
     /// What to do next, for the objective line at the top of the screen.
     static func objective(_ st: StoryState) -> (text: String, target: String?) {
-        if !st.metGrandpa { return ("去春风商店街的驹子店「ひなた屋」找爷爷", "genzo") }
+        if !st.metGrandpa { return ("去春风商店街的荞麦面馆「ひなた屋」找爷爷（挂着「手打ちそば」招牌）", "genzo") }
         if !st.tutorialDone { return ("和爷爷来一局教学对战", "genzo") }
         let n = st.seals.count
         if n >= 8 && !st.finished { return ("夜里去神社旁的千年樱", "sakuya") }
