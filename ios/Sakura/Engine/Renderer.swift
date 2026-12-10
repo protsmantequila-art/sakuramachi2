@@ -28,9 +28,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     let world: World
     let hud: HUD
     var settings = RenderSettings.load()
-    let rt: RTScene?
+    private(set) var rt: RTScene?
     let rtFromRender: Bool
-    private let blasResources: [MTLResource]
+    private var blasResources: [MTLResource]
     private let lib: MTLLibrary
     private var ps: [String: MTLRenderPipelineState] = [:]
     private var dsOpaque: MTLDepthStencilState!, dsNoWrite: MTLDepthStencilState!, dsSky: MTLDepthStencilState!, dsShadow: MTLDepthStencilState!
@@ -88,7 +88,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         let canRT = dev.supportsRaytracing && dev.supportsRaytracingFromRender
         #endif
         rtFromRender = canRT
-        let scene = canRT ? RTScene(device: dev, queue: q, world: game.world, frames: Renderer.inFlight) : nil
+        let st = RenderSettings.load()
+        settings = st
+        let scene = canRT && (st.rtShadows || st.rtAO) ? RTScene(device: dev, queue: q, world: game.world, frames: Renderer.inFlight) : nil
         rt = scene
         blasResources = scene?.blas.map { $0 as MTLResource } ?? []
         super.init()
@@ -327,7 +329,15 @@ final class Renderer: NSObject, MTKViewDelegate {
         if shadowTex == nil { shadowTex = makeTex(.depth32Float, 4096, 4096, [.renderTarget, .shaderRead], "shadow") }
         resetHistory = true
     }
-    func applySettings() { settings.store(); allocateTargets(outSize.w, outSize.h); game.audio?.musicOn = settings.music }
+    func applySettings() {
+        settings.store()
+        // ray tracing switched on after a launch without it: build the acceleration structures now
+        if rt == nil && rtFromRender && (settings.rtShadows || settings.rtAO) {
+            rt = RTScene(device: device, queue: queue, world: world, frames: Renderer.inFlight)
+            blasResources = rt?.blas.map { $0 as MTLResource } ?? []
+        }
+        allocateTargets(outSize.w, outSize.h); game.audio?.musicOn = settings.music
+    }
 
     // MARK: - frame
     func draw(in view: MTKView) {
@@ -339,6 +349,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         var dt = Float(min(0.1, max(1.0 / 240, now - lastTime))); lastTime = now
         if let at = autotest { dt = at.fixedDT }
         frameNo &+= 1; fi = Int(frameNo % UInt64(Renderer.inFlight))
+        if frameNo == 240 { UserDefaults.standard.set(false, forKey: "sakura.launching") }   // made it through start-up
         // ---------------- camera
         let aspect = Float(renderSize.w) / Float(renderSize.h)
         let fov = (aspect < 1 ? min(98, 72 + 14 * (1 - aspect) / 0.25) : 72) * Float.pi / 180

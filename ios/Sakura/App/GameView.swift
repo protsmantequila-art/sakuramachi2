@@ -289,8 +289,8 @@ struct SettingsView: View {
                         Text("渲染分辨率 \(Int(s.scale * 100))%")
                         Slider(value: $s.scale, in: 0.5...1.0, step: 0.05)
                     }.disabled(!s.metalFX)
-                    Toggle("光线追踪阴影", isOn: $s.rtShadows).disabled(renderer.rt == nil)
-                    Toggle("光线追踪环境光遮蔽", isOn: $s.rtAO).disabled(renderer.rt == nil)
+                    Toggle("光线追踪阴影", isOn: $s.rtShadows).disabled(!renderer.rtFromRender)
+                    Toggle("光线追踪环境光遮蔽", isOn: $s.rtAO).disabled(!renderer.rtFromRender)
                     VStack(alignment: .leading) {
                         Text("草地密度 \(Int(s.grass * 100))%")
                         Slider(value: $s.grass, in: 0...1, step: 0.1)
@@ -302,7 +302,7 @@ struct SettingsView: View {
                     Text("印章 \(game.save.stamps.count)/12 · 猫咪 \(game.save.cats.count)/\(game.cats.count) · 饮料 \(game.save.drinks) · 签 \(game.save.fortunes) · 打招呼 \(game.save.greets) · 照片 \(game.save.photos)")
                         .font(.callout)
                 }
-                if renderer.rt == nil { Section { Text("这台设备不支持硬件光线追踪，已改用阴影贴图。").font(.footnote) } }
+                if !renderer.rtFromRender { Section { Text("这台设备不支持硬件光线追踪，已改用阴影贴图。").font(.footnote) } }
             }
             .navigationTitle("设置")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { renderer.settings = s; renderer.applySettings(); dismiss() } } }

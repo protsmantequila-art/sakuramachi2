@@ -32,6 +32,11 @@ final class AppState: ObservableObject {
         started = true
         let hud = self.hud
         let t0 = Date()
+        // crash guard: if the last launch never reached its 240th frame, start without ray tracing and MetalFX
+        let ud = UserDefaults.standard
+        let crashedLast = !autotest && ud.bool(forKey: "sakura.launching")
+        ud.set(!autotest, forKey: "sakura.launching")
+        if crashedLast { var st = RenderSettings.load(); st.rtShadows = false; st.rtAO = false; st.metalFX = false; st.store() }
         DispatchQueue.global(qos: .userInitiated).async {
             guard let device = MTLCreateSystemDefaultDevice() else {
                 DispatchQueue.main.async { hud.loadError = "这台设备不支持 Metal。"; AutoTest.log("no metal device") }
@@ -49,6 +54,7 @@ final class AppState: ObservableObject {
                     self.game = game; self.renderer = r; hud.loading = false
                     if !self.autotest { audio.start(); audio.musicOn = r.settings.music }
                     if self.autotest { r.autotest = AutoTest(game: game, renderer: r) }
+                    if crashedLast { hud.toast("上次启动没能顺利进入，这次先关闭了光线追踪和 MetalFX。可以在设置里重新打开。", 8) }
                 }
             } catch {
                 DispatchQueue.main.async { hud.loadError = "加载失败：\(error.localizedDescription)"; AutoTest.log("load failed \(error)") }
