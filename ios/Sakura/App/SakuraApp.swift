@@ -1,6 +1,5 @@
 import SwiftUI
 import MetalKit
-import MetalFX
 import Photos
 
 @main
@@ -43,7 +42,7 @@ final class AppState: ObservableObject {
                 AutoTest.log("world loaded in \(Date().timeIntervalSince(t0))s")
                 DispatchQueue.main.async { self.progress = "正在准备光线追踪……" }
                 guard let r = Renderer(device: device, game: game, hud: hud) else { throw NSError(domain: "Sakura", code: 3, userInfo: [NSLocalizedDescriptionKey: "renderer init failed"]) }
-                AutoTest.log("renderer ready in \(Date().timeIntervalSince(t0))s, rt=\(r.rt != nil) metalfx=\(MTLFXSupport.temporal(device))")
+                AutoTest.log("renderer ready in \(Date().timeIntervalSince(t0))s, rt=\(r.rt != nil) metalfx=\(Upscaler.supported(device))")
                 let audio = AudioEngine()
                 game.audio = audio
                 DispatchQueue.main.async {
@@ -58,7 +57,6 @@ final class AppState: ObservableObject {
     }
 }
 
-enum MTLFXSupport { static func temporal(_ d: MTLDevice) -> Bool { MTLFXTemporalScalerDescriptor.supportsDevice(d) } }
 
 /// The Metal view.
 struct MetalView: UIViewRepresentable {

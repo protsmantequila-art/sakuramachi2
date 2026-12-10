@@ -1,7 +1,6 @@
 import Foundation
 import Metal
 import MetalKit
-import MetalFX
 import simd
 import UIKit
 
@@ -50,7 +49,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var renderSize = (w: 0, h: 0), outSize = (w: 0, h: 0)
     private var colorTex: MTLTexture?, motionTex: MTLTexture?, depthTex: MTLTexture?, sceneCopy: MTLTexture?, depthCopy: MTLTexture?, upTex: MTLTexture?
     private var bloomTex: [MTLTexture] = [], raysTex: MTLTexture?, sunVisTex: MTLTexture?, shadowTex: MTLTexture?
-    private var scaler: MTLFXTemporalScaler?
+    private var scaler: Upscaler?
     private var resetHistory = true
     // draw lists
     struct Item { let mesh: World.Mesh; let key: String; let lo: SIMD3<Float>; let hi: SIMD3<Float> }
@@ -303,19 +302,15 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func allocateTargets(_ W: Int, _ H: Int) {
         guard W > 0 && H > 0 else { return }
         outSize = (W, H)
-        let useFX = settings.metalFX && MTLFXTemporalScalerDescriptor.supportsDevice(device)
+        let useFX = settings.metalFX && Upscaler.supported(device)
         let s = useFX ? clampf(settings.scale, 0.5, 1.0) : 1
         renderSize = (max(16, Int(Float(W) * s)) & ~1, max(16, Int(Float(H) * s)) & ~1)
         scaler = nil
         var cu: MTLTextureUsage = [.renderTarget, .shaderRead], du: MTLTextureUsage = [.renderTarget, .shaderRead], mu: MTLTextureUsage = [.renderTarget, .shaderRead], ou: MTLTextureUsage = [.renderTarget, .shaderRead, .shaderWrite]
         if useFX {
-            let d = MTLFXTemporalScalerDescriptor()
-            d.colorTextureFormat = .rgba16Float; d.depthTextureFormat = .depth32Float; d.motionTextureFormat = .rg16Float; d.outputTextureFormat = .rgba16Float
-            d.inputWidth = renderSize.w; d.inputHeight = renderSize.h; d.outputWidth = W; d.outputHeight = H
-            d.isAutoExposureEnabled = false
-            if let sc = d.makeTemporalScaler(device: device) {
+            if let sc = Upscaler(device: device, inW: renderSize.w, inH: renderSize.h, outW: W, outH: H) {
                 scaler = sc
-                cu.formUnion(sc.colorTextureUsage); du.formUnion(sc.depthTextureUsage); mu.formUnion(sc.motionTextureUsage); ou.formUnion(sc.outputTextureUsage)
+                cu.formUnion(sc.colorUsage); du.formUnion(sc.depthUsage); mu.formUnion(sc.motionUsage); ou.formUnion(sc.outputUsage)
             } else { renderSize = (W, H) }
         }
         colorTex = makeTex(.rgba16Float, renderSize.w, renderSize.h, cu, "color")
@@ -466,13 +461,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         // upscale
         var postSrc: MTLTexture = colorTex
         if let sc = scaler, let up = upTex {
-            sc.colorTexture = colorTex; sc.depthTexture = depthTex; sc.motionTexture = motionTex; sc.outputTexture = up
-            sc.inputContentWidth = renderSize.w; sc.inputContentHeight = renderSize.h
-            sc.jitterOffsetX = jit.x; sc.jitterOffsetY = jit.y
-            sc.motionVectorScaleX = Float(renderSize.w); sc.motionVectorScaleY = Float(renderSize.h)
-            sc.isDepthReversed = true
-            sc.reset = resetHistory; resetHistory = false
-            sc.encode(commandBuffer: cmd)
+            sc.encode(cmd, color: colorTex, depth: depthTex, motion: motionTex, output: up, inW: renderSize.w, inH: renderSize.h, jitter: jit, reset: resetHistory)
+            resetHistory = false
             postSrc = up
         }
         // post
