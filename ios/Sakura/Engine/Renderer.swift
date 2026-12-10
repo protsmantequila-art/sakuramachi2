@@ -435,7 +435,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let indoor = game.roomIdx != nil
         if indoor {   // in a room: no sun or sky, a warm ambient that is brighter by day (light through the shoji)
             let day = 1 - tod.lightsOn
-            let warm = SIMD3<Float>(0.30, 0.25, 0.20) * (0.5 + 0.5 * day)
+            let warm = SIMD3<Float>(0.42, 0.36, 0.29) * (0.55 + 0.45 * day)
             F.lightDir.w = 0; F.lightCol = SIMD4(0, 0, 0, F.lightCol.w)
             F.amb = SIMD4(warm, F.amb.w); F.ground = SIMD4(warm * 0.55, 0); F.zen = SIMD4(warm * 1.15, 0)
             F.sunC.w = 0.06; F.fog.w = 0

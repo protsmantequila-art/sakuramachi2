@@ -95,7 +95,7 @@ inline float3 lightSurface(float3 albedo, float3 N, float3 wpos, float rough, fl
         float3 d = lights[i].posR.xyz - wpos; float r = lights[i].posR.w, dd = dot(d, d);
         if (dd > r * r) continue;
         float dist = sqrt(dd); float3 l = d / max(dist, 1e-3);
-        float att = pow(clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0), 2.0) / max(dd, 0.01) * 0.31831;   // three.js physical falloff
+        float att = pow(clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0), 2.0) / max(dd, 0.09) * 0.31831;   // three.js physical falloff
         float w = twoSided ? abs(dot(N, l)) * 0.7 + 0.3 : max(dot(N, l), 0.0);
         pl += albedo * lights[i].colI.rgb * lights[i].colI.a * w * att;
     }
@@ -367,7 +367,7 @@ fragment GOut fs_char(CVOut in [[stage_in]], constant FrameU& F [[buffer(10)]], 
         float3 d = lights[i].posR.xyz - in.wpos; float r = lights[i].posR.w, dd = dot(d, d);
         if (dd > r * r) continue;
         float dist = sqrt(dd); float3 l = d / max(dist, 1e-3);
-        float att = pow(clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0), 2.0) / max(dd, 0.01) * 0.31831;
+        float att = pow(clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0), 2.0) / max(dd, 0.09) * 0.31831;
         float w = smoothstep(-0.1, 0.15, dot(N, l)) * 0.8 + 0.2;
         c += alb * lights[i].colI.rgb * lights[i].colI.a * w * att;
     }

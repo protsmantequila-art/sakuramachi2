@@ -364,6 +364,14 @@ struct TownMap: View {
                     ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Color(red: 0.8, green: 0.2, blue: 0.25)))
                     ctx.draw(Text(s.jp).font(.system(size: 11, weight: .medium)).foregroundColor(Color(red: 0.35, green: 0.25, blue: 0.22)), at: CGPoint(x: c.x, y: c.y + 12))
                 }
+                // rooms you can walk into (grandpa's shop is under his own mark)
+                for r in g.rooms where r.id != "soba" {
+                    let c = pt(r.door.x, r.door.y)
+                    let icon = ["home": "🏠", "amami": "🍡", "konbini": "🏪"][r.id] ?? "🚪"
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 11, y: c.y - 11, width: 22, height: 22)), with: .color(.white.opacity(0.9)))
+                    ctx.draw(Text(icon).font(.system(size: 13)), at: c)
+                    ctx.draw(Text(r.name).font(.system(size: 10, weight: .medium)).foregroundColor(Color(red: 0.35, green: 0.25, blue: 0.22)), at: CGPoint(x: c.x, y: c.y + 17))
+                }
                 // keepers
                 for d in Story.cast where d.id != "sakuya" || st.seals.count >= 8 {
                     if d.id == "ren" && st.seals.count < 4 && !st.beaten.contains("ren") { continue }

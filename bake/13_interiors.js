@@ -108,12 +108,13 @@ function buildInteriors() {
     else if (face === 'w') g.quad([x, y, z + w / 2], [x, y, z - w / 2], [x, y + h, z - w / 2], [x, y + h, z + w / 2], [0, 0, w / 0.9, h / 0.9], L(0xffffff), [1, 0, 0]);
     else g.quad([x, y, z - w / 2], [x, y, z + w / 2], [x, y + h, z + w / 2], [x, y + h, z - w / 2], [0, 0, w / 0.9, h / 0.9], L(0xffffff), [-1, 0, 0]);
   };
+  // a lamp shade with a glowing diffuser underneath; the light sits inside the shade so nothing next to it is lit up hot
   const pendant = (R, lx, lz, hex = 0xffd6a0, I = 9, r = 9, shade = 0x8a5a3a) => {
     const y = R.H;
     G('paint', R.X, R.Z).box(R.X + lx, Y + y - 0.55, R.Z + lz, 0.02, 0.55, 0.02, L(0x2a2420));
-    G('paint', R.X, R.Z).cyl(R.X + lx, Y + y - 0.75, R.Z + lz, 0.32, 0.12, 0.22, 16, L(shade), { bottom: true });
-    G('glow', R.X, R.Z).sphere(R.X + lx, Y + y - 0.78, R.Z + lz, 0.11, 0.08, 0.11, 10, 6, L(0xffffff));
-    R.light(lx, y - 0.9, lz, hex, I, r);
+    G('paint', R.X, R.Z).cyl(R.X + lx, Y + y - 0.75, R.Z + lz, 0.32, 0.12, 0.22, 16, L(shade));
+    G('glow', R.X, R.Z).cyl(R.X + lx, Y + y - 0.745, R.Z + lz, 0.315, 0.315, 0.01, 16, L(0xffffff), { bottom: true, top: false });
+    R.light(lx, y - 0.68, lz, hex, I, r);
   };
   const chochin = (R, lx, ly, lz, red = true) => {
     G(red ? 'glowRed' : 'glow', R.X, R.Z).sphere(R.X + lx, Y + ly, R.Z + lz, 0.2, 0.28, 0.2, 14, 10, L(red ? 0xff6050 : 0xfff2d8));
@@ -171,7 +172,7 @@ function buildInteriors() {
     // the card case by the register
     R.box('wood', 2.95, 1.07, -2.05, 0.9, 0.36, 0.45, L(0x3a2818));
     for (let i = 0; i < 8; i++) R.box('paint', 2.6 + (i % 4) * 0.22, 1.1 + Math.floor(i / 4) * 0.16, -2.0, 0.16, 0.13, 0.04, L(rp([0xd83a5a, 0x2a6ad8, 0xf2b830, 0x3a9a5a, 0x8a3ad8])));
-    pendant(R, -2.2, 0.5); pendant(R, 2.2, 0.5); pendant(R, 0.5, -2.0, 0xffe0b0, 7, 7);
+    pendant(R, -2.2, 0.6); pendant(R, 2.2, 0.6); pendant(R, 0.5, -2.75, 0xffe0b0, 7, 7);
     R.light(0, 2.2, 2.5, 0xffd8a8, 5, 8);
     R.act('packs', '买卡包（100 元）', 2.95, -1.3, 1.2);
     R.act('menu', '看菜单', 4.3, 0.2, 1.4, 1.6);
@@ -216,7 +217,7 @@ function buildInteriors() {
     // round lamp
     G('paint', R.X, R.Z).box(R.X - 0.6, Y + 2.1, R.Z - 0.4, 0.02, 0.5, 0.02, L(0x2a2420));
     G('glow', R.X, R.Z).cyl(R.X - 0.6, Y + 1.88, R.Z - 0.4, 0.38, 0.38, 0.22, 20, L(0xfff4e0), { bottom: true });
-    R.light(-0.6, 1.7, -0.4, 0xffe8c8, 9, 9); R.light(2.5, 1.9, 1.5, 0xffe0c0, 4, 6); R.light(0, 2.0, 3.2, 0xffe8c8, 3, 5);
+    R.light(-0.6, 1.99, -0.4, 0xffe8c8, 10, 10); R.light(2.5, 1.9, 1.5, 0xffe0c0, 4, 6); R.light(0, 2.0, 3.2, 0xffe8c8, 3, 5);
     R.act('futon', '在被褥上睡一觉', -2.7, 1.4, 1.5, 0.6);
     R.act('desk', '在书桌前整理札帖', 2.9, 1.4, 1.3, 0.8);
     R.act('tv', '看电视', 2.9, -0.9, 1.4, 1.0);
@@ -249,7 +250,7 @@ function buildInteriors() {
     const R = room(3, { id: 'konbini', name: 'コンビニ', W: 15, D: 10, H: 3.0, floor: ['concrete', 0xd8d8d4], floorUV: 0.4, wall: ['plaster', 0xf6f6f2], ceil: ['paint', 0xf0f0ec], posts: false, skirt: false, doorW: 2.0, doorX: -3, doorCol: 0x9aa0a6, doorGlass: 0xb8d0dc });
     // light panels
     for (let i = -2; i <= 2; i++) for (const z of [-2.5, 1.5]) G('glowCool', R.X, R.Z).box(R.X + i * 2.8, Y + 2.95, R.Z + z, 1.8, 0.04, 0.3, L(0xffffff), { bottom: true });
-    for (let i = -2; i <= 2; i++) R.light(i * 2.8, 2.6, -0.5, 0xf2f6ff, 6, 8);
+    for (const z of [-2.4, 1.6]) for (const x of [-5.25, -1.75, 1.75, 5.25]) R.light(x, 2.35, z, 0xf2f6ff, 4.5, 7.5);
     // the fridge wall
     R.box('paint', 0, 0, -4.7, 14.6, 2.3, 0.6, L(0x8a9098)); R.coll(-7.5, 7.5, -5, -4.35, 2.4);
     for (let i = 0; i < 8; i++) {
