@@ -144,8 +144,8 @@ final class People {
             if let r = d["route"] as? String { return r.hasPrefix("res") ? "res" : r }
             return "idle"
         }
-        let quota: [String: Int] = ["clerk": 7, "wait": 3, "bike": 4, "jog": 2, "sit": 12, "idle": 6, "riverW": 6, "riverE": 5, "dank": 5,
-                                    "shotengai": 8, "coast": 2, "mainW": 2, "mainE": 2, "shrine": 2, "beach": 2, "park": 3, "plaza": 1, "res": 4]
+        let quota: [String: Int] = ["clerk": 8, "wait": 4, "bike": 4, "jog": 2, "sit": 16, "idle": 6, "riverW": 8, "riverE": 7, "dank": 6,
+                                    "shotengai": 11, "coast": 3, "mainW": 2, "mainE": 2, "shrine": 3, "beach": 3, "park": 3, "plaza": 1, "res": 4]
         var groups: [String: [Int]] = [:]
         for (i, d) in S.enumerated() {
             // grandpa's counter belongs to the story

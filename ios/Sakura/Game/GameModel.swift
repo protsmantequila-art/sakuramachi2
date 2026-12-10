@@ -366,7 +366,7 @@ final class HUD: ObservableObject {
             var out: [Marker] = []
             for s in mm.sources {
                 guard let p = s.person, p.vis else { continue }
-                let c = viewProj * SIMD4(p.x, p.y + p.height * p.scale + 0.35 - p.sit, p.z, 1)
+                let c = viewProj * SIMD4(p.x, p.y + p.height + 0.05 - p.sit, p.z, 1)
                 if c.w <= 0.3 { continue }
                 let n = SIMD2(c.x / c.w, c.y / c.w)
                 if abs(n.x) > 1.05 || abs(n.y) > 1.05 { continue }

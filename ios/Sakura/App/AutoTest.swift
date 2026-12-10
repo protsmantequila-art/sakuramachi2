@@ -98,6 +98,7 @@ final class AutoTest {
         story.st = StoryState()
         story.refreshHUD()
         g.setTime(15.5); g.tod.speed = 0
+        await screenshot("00_warmup")
         // 1. walking up to grandpa's shop: markers and the objective line
         stand(g, at: -66.9, 22.5, facing: -66.9, 16.4)
         await wait(2.5)
